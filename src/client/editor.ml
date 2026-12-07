@@ -1,0 +1,500 @@
+(* The line editor: a phrase of any number of lines, edited with Emacs's
+   keys, with its colors, a completion menu and a line under it for the
+   type of what's being applied. It only knows about a Terminal.t, so the
+   tests can stand in for the real one. *)
+
+type candidate = { name : string; detail : string }
+
+type menu = {
+  candidates : candidate array;
+  mutable selected : int;  (* -1 until one is picked *)
+  start : int;  (* where the name being completed starts *)
+  original : string;  (* what was typed of it *)
+}
+
+type search = {
+  mutable query : string;
+  mutable index : int;
+  mutable failing : bool;
+  saved : string * int;
+}
+
+type t = {
+  history : History.t;
+  complete : string -> candidate list;
+  hint_for : string -> string option;
+  mutable text : string;
+  mutable lexed : Lexer.t;  (* [text]'s tokens, kept up by [set] *)
+  mutable cursor : int;
+  mutable undo : (string * int) list;
+  mutable typing : bool;  (* the last key inserted a character *)
+  mutable kill : string;
+  mutable menu : menu option;
+  mutable search : search option;
+  mutable hint : string;
+  mutable hint_name : string option;
+  hints : (string, string option) Hashtbl.t;
+  mutable entry : int;  (* the history entry being shown, -1 for none *)
+  mutable draft : string;
+  mutable drawn_row : int;  (* the cursor's row in what was drawn last *)
+}
+
+type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
+type result = Phrase of string | Interrupted | Eof
+
+let create ?(complete = fun _ -> []) ?(hint = fun _ -> None) history =
+  {
+    history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
+    kill = ""; menu = None; search = None; hint = ""; hint_name = None;
+    hints = Hashtbl.create 16; entry = -1; draft = ""; drawn_row = 0;
+  }
+
+let text t = t.text
+
+(* Text *)
+
+let length t = String.length t.text
+let is_word = Lexer.is_ident
+
+let width_of u =
+  let c = Uchar.to_int u in
+  if (c >= 0x300 && c <= 0x36f) || (c >= 0x200b && c <= 0x200f) || (c >= 0xfe00 && c <= 0xfe0f)
+  then 0
+  else if
+    (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3)
+    || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60)
+    || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd)
+  then 2
+  else 1
+
+(* Calls [f] with each character of [s] between two offsets: where it
+   starts, what to show for it and how many columns that takes. *)
+let each_char s from upto f =
+  let rec go i =
+    if i < upto then (
+      if s.[i] < ' ' || s.[i] = '\127' then (
+        f i (if s.[i] = '\t' then " " else "?") 1;
+        go (i + 1))
+      else
+        let decoded = String.get_utf_8_uchar s i in
+        let len = Uchar.utf_decode_length decoded in
+        f i (String.sub s i len) (width_of (Uchar.utf_decode_uchar decoded));
+        go (i + len))
+  in
+  go from
+
+let width s =
+  let total = ref 0 in
+  each_char s 0 (String.length s) (fun _ _ w -> total := !total + w);
+  !total
+
+(* The start of [s] that fits in so many columns. *)
+let fit s columns =
+  let stop = ref 0 and used = ref 0 in
+  each_char s 0 (String.length s) (fun i _ w ->
+      if !used + w <= columns && !stop = i then (
+        used := !used + w;
+        stop := i + Lexer.char_length s i));
+  String.sub s 0 !stop
+
+let previous t i =
+  let rec back i = if i > 0 && Char.code t.text.[i] land 0xc0 = 0x80 then back (i - 1) else i in
+  if i = 0 then 0 else back (i - 1)
+
+let next t i = if i >= length t then i else i + Lexer.char_length t.text i
+
+let line_start t i =
+  match String.rindex_from_opt t.text (i - 1) '\n' with Some nl -> nl + 1 | None -> 0
+
+let line_end t i = match String.index_from_opt t.text i '\n' with Some nl -> nl | None -> length t
+
+let word_start t i =
+  let rec skip p i = if i > 0 && p t.text.[i - 1] then skip p (i - 1) else i in
+  skip is_word (skip (fun c -> not (is_word c)) i)
+
+let word_end t i =
+  let rec skip p i = if i < length t && p t.text.[i] then skip p (i + 1) else i in
+  skip is_word (skip (fun c -> not (is_word c)) i)
+
+(* Edits *)
+
+let set t text cursor =
+  if text <> t.text then (
+    t.text <- text;
+    t.lexed <- Lexer.lex text);
+  t.cursor <- cursor
+
+let remember t = t.undo <- (t.text, t.cursor) :: t.undo
+
+let replace t from upto s =
+  set t (String.sub t.text 0 from ^ s ^ String.sub t.text upto (length t - upto)) (from + String.length s)
+
+let insert t s =
+  remember t;
+  replace t t.cursor t.cursor s
+
+let delete t from upto =
+  if from < upto then (
+    remember t;
+    replace t from upto "")
+
+let kill t from upto =
+  if from < upto then (
+    t.kill <- String.sub t.text from (upto - from);
+    delete t from upto)
+
+(* A new line starts under the first character of the one before. *)
+let newline t =
+  let start = line_start t t.cursor in
+  let rec indent i = if i < t.cursor && t.text.[i] = ' ' then indent (i + 1) else i in
+  insert t ("\n" ^ String.sub t.text start (indent start - start))
+
+let vertical t delta =
+  let start = line_start t t.cursor in
+  let column = width (String.sub t.text start (t.cursor - start)) in
+  let target =
+    if delta < 0 then line_start t (start - 1) else min (length t) (line_end t t.cursor + 1)
+  in
+  let line = String.sub t.text target (line_end t target - target) in
+  t.cursor <- target + String.length (fit line column)
+
+(* History *)
+
+let recall t delta =
+  let target = t.entry + delta in
+  if target = -1 then (
+    t.entry <- -1;
+    set t t.draft (String.length t.draft))
+  else if target >= 0 then
+    match List.nth_opt t.history.entries target with
+    | Some entry ->
+        if t.entry = -1 then t.draft <- t.text;
+        t.entry <- target;
+        set t entry (String.length entry)
+    | _ -> ()
+
+let contains s sub = Lexer.find_from s 0 sub <> None
+
+let search_from t s from =
+  let rec find i = function
+    | [] -> None
+    | entry :: rest -> if i >= from && contains entry s.query then Some (i, entry) else find (i + 1) rest
+  in
+  match if s.query = "" then None else find 0 t.history.entries with
+  | Some (i, entry) ->
+      s.index <- i;
+      s.failing <- false;
+      set t entry (String.length entry)
+  | None -> s.failing <- s.query <> ""
+
+(* Completion *)
+
+let common_prefix a b =
+  let rec go i = if i < String.length a && i < String.length b && a.[i] = b.[i] then go (i + 1) else i in
+  String.sub a 0 (go 0)
+
+(* Opens the menu for the name at the cursor. TAB also completes as far
+   as the candidates agree, and all the way when there's only one. *)
+let offer t ~tab =
+  t.menu <- None;
+  match Lexer.prefix_at t.lexed t.cursor with
+  | None -> ()
+  | Some (start, prefix) -> (
+      match t.complete prefix with
+      | [] -> ()
+      | [ only ] when tab ->
+          remember t;
+          replace t start t.cursor only.name
+      | first :: rest as candidates ->
+          let common = List.fold_left (fun acc c -> common_prefix acc c.name) first.name rest in
+          let original =
+            if tab && String.length common > String.length prefix && String.starts_with ~prefix common
+            then (
+              remember t;
+              replace t start t.cursor common;
+              common)
+            else prefix
+          in
+          t.menu <- Some { candidates = Array.of_list candidates; selected = -1; start; original })
+
+let select t menu delta =
+  let n = Array.length menu.candidates in
+  menu.selected <-
+    (if menu.selected < 0 then if delta > 0 then 0 else n - 1 else (menu.selected + delta + n) mod n);
+  replace t menu.start t.cursor menu.candidates.(menu.selected).name
+
+(* Keys *)
+
+let normal t (key : Keys.t) =
+  let typing = t.typing in
+  t.typing <- false;
+  match key with
+  | Char c ->
+      (* A run of typing is undone as one. *)
+      if not typing then remember t;
+      t.typing <- true;
+      replace t t.cursor t.cursor c;
+      Continue
+  | Paste s ->
+      (* Terminals send a pasted line break as a carriage return. *)
+      let text = Buffer.create (String.length s) in
+      String.iteri
+        (fun i c ->
+          if c = '\r' then Buffer.add_char text '\n'
+          else if not (c = '\n' && i > 0 && s.[i - 1] = '\r') then Buffer.add_char text c)
+        s;
+      insert t (Buffer.contents text);
+      Continue
+  | Enter ->
+      if Lexer.ends_phrase t.lexed then Submit (String.trim t.text)
+      else (
+        if String.trim t.text <> "" then newline t;
+        Continue)
+  | Ctrl 'j' | Meta_enter -> newline t; Continue
+  | Tab ->
+      let start = line_start t t.cursor in
+      (* With nothing before it to complete, it indents. *)
+      if String.trim (String.sub t.text start (t.cursor - start)) = "" then insert t "  "
+      else offer t ~tab:true;
+      Continue
+  | Backspace -> delete t (previous t t.cursor) t.cursor; Continue
+  | Ctrl 'd' when t.text = "" -> End_of_input
+  | Delete | Ctrl 'd' -> delete t t.cursor (next t t.cursor); Continue
+  | Left | Ctrl 'b' -> t.cursor <- previous t t.cursor; Continue
+  | Right | Ctrl 'f' -> t.cursor <- next t t.cursor; Continue
+  | Word_left | Meta 'b' -> t.cursor <- word_start t t.cursor; Continue
+  | Word_right | Meta 'f' -> t.cursor <- word_end t t.cursor; Continue
+  | Home | Ctrl 'a' -> t.cursor <- line_start t t.cursor; Continue
+  | End | Ctrl 'e' -> t.cursor <- line_end t t.cursor; Continue
+  | Meta '<' -> t.cursor <- 0; Continue
+  | Meta '>' -> t.cursor <- length t; Continue
+  | Up | Ctrl 'p' -> if line_start t t.cursor = 0 then recall t 1 else vertical t (-1); Continue
+  | Down | Ctrl 'n' -> if line_end t t.cursor = length t then recall t (-1) else vertical t 1; Continue
+  | Ctrl 'k' ->
+      let stop = line_end t t.cursor in
+      kill t t.cursor (if stop = t.cursor then next t stop else stop);
+      Continue
+  | Ctrl 'u' -> kill t (line_start t t.cursor) t.cursor; Continue
+  | Ctrl 'w' | Meta_backspace -> kill t (word_start t t.cursor) t.cursor; Continue
+  | Meta 'd' -> kill t t.cursor (word_end t t.cursor); Continue
+  | Ctrl 'y' -> insert t t.kill; Continue
+  | Ctrl '_' ->
+      (match t.undo with
+      | (text, cursor) :: rest ->
+          t.undo <- rest;
+          set t text cursor
+      | [] -> ());
+      Continue
+  | Ctrl 'r' ->
+      t.search <- Some { query = ""; index = 0; failing = false; saved = (t.text, t.cursor) };
+      Continue
+  | Ctrl 'l' -> Clear_screen
+  | Ctrl 'c' -> Interrupt
+  | Eof -> End_of_input
+  | _ -> Continue
+
+let in_menu t menu (key : Keys.t) =
+  match key with
+  | Tab | Down | Ctrl 'n' -> select t menu 1; Continue
+  | Backtab | Up | Ctrl 'p' -> select t menu (-1); Continue
+  | Enter when menu.selected >= 0 -> t.menu <- None; Continue
+  | Escape | Ctrl 'g' ->
+      replace t menu.start t.cursor menu.original;
+      t.menu <- None;
+      Continue
+  | Char c when Lexer.is_ident c.[0] ->
+      (* Typing narrows what's on offer, without asking again. *)
+      let outcome = normal t key in
+      let prefix = String.sub t.text menu.start (t.cursor - menu.start) in
+      let left = List.filter (fun c -> String.starts_with ~prefix c.name) (Array.to_list menu.candidates) in
+      t.menu <-
+        (if left = [] then None
+         else Some { menu with candidates = Array.of_list left; selected = -1; original = prefix });
+      outcome
+  | Char _ | Backspace ->
+      let outcome = normal t key in
+      offer t ~tab:false;
+      outcome
+  | _ ->
+      t.menu <- None;
+      normal t key
+
+let in_search t s (key : Keys.t) =
+  match key with
+  | Char c ->
+      s.query <- s.query ^ c;
+      search_from t s s.index;
+      Continue
+  | Backspace ->
+      s.query <- String.sub s.query 0 (max 0 (String.length s.query - 1));
+      search_from t s 0;
+      Continue
+  | Ctrl 'r' -> search_from t s (s.index + 1); Continue
+  | Escape | Ctrl 'g' ->
+      set t (fst s.saved) (snd s.saved);
+      t.search <- None;
+      Continue
+  | _ ->
+      t.search <- None;
+      normal t key
+
+let feed t key =
+  match (t.search, t.menu) with
+  | Some s, _ -> in_search t s key
+  | None, Some menu -> in_menu t menu key
+  | None, None -> normal t key
+
+(* What goes under the input when there's no menu: the type of the
+   function being applied. Answers whether it changed. *)
+let refresh_hint t =
+  let name = if t.menu = None && t.search = None then Lexer.head_at t.lexed t.cursor else None in
+  if name = t.hint_name then false
+  else (
+    t.hint_name <- name;
+    let lookup name =
+      match Hashtbl.find_opt t.hints name with
+      | Some hint -> hint
+      | None ->
+          let hint = t.hint_for name in
+          Hashtbl.replace t.hints name hint;
+          hint
+    in
+    t.hint <- Option.value ~default:"" (Option.bind name lookup);
+    true)
+
+(* Drawing *)
+
+let menu_rows = 8
+
+(* The rows of the input, each as it goes to the terminal, and the row
+   and column the cursor is at. *)
+let input_rows t ~columns =
+  let styles = Theme.styles t.lexed in
+  Option.iter
+    (fun (a, b) ->
+      styles.(a) <- Theme.Matching;
+      styles.(b) <- Theme.Matching)
+    (Lexer.matching t.lexed t.cursor);
+  let rows = ref [] and row = Buffer.create 128 and run = Buffer.create 64 in
+  let style = ref Theme.Plain and column = ref 0 and at = ref (0, 0) in
+  let flush () =
+    Buffer.add_string row (Theme.paint !style (Buffer.contents run));
+    Buffer.clear run
+  in
+  let break () =
+    flush ();
+    rows := Buffer.contents row :: !rows;
+    Buffer.clear row;
+    column := 0
+  in
+  let put s text w =
+    if !column + w > columns then break ();
+    if s <> !style then (
+      flush ();
+      style := s);
+    Buffer.add_string run text;
+    column := !column + w
+  in
+  let mark () =
+    if !column >= columns then break ();
+    at := (List.length !rows, !column)
+  in
+  let rec line start =
+    if start = 0 then put Theme.Prompt "# " 2 else put Theme.Plain "  " 2;
+    let stop = line_end t start in
+    each_char t.text start stop (fun i text w ->
+        if i = t.cursor then mark ();
+        put styles.(i) text w);
+    if t.cursor = stop then mark ();
+    break ();
+    if stop < length t then line (stop + 1)
+  in
+  line 0;
+  (List.rev !rows, !at)
+
+(* What's under the input: the menu when it's open, else a line for the
+   search or the hint. *)
+let extra_rows t ~columns ~height =
+  let faint s = Theme.paint Theme.Faint (fit s (columns - 1)) in
+  match (t.search, t.menu) with
+  | Some s, _ -> [ faint (Printf.sprintf "%ssearch: %s" (if s.failing then "failing " else "") s.query) ]
+  | None, Some menu ->
+      let shown = min (Array.length menu.candidates) (max 1 (min menu_rows height)) in
+      let first = max 0 (min (menu.selected - (shown / 2)) (Array.length menu.candidates - shown)) in
+      let window = Array.to_list (Array.sub menu.candidates first shown) in
+      let widest = List.fold_left (fun w c -> max w (width c.name)) 0 window in
+      let name_width = min widest (max 1 (columns - 3)) in
+      let hidden = Array.length menu.candidates - shown in
+      List.mapi
+        (fun i c ->
+          let name = fit c.name name_width in
+          let name = " " ^ name ^ String.make (name_width - width name + 1) ' ' in
+          let detail = fit c.detail (max 0 (columns - name_width - 4)) in
+          Theme.paint (if first + i = menu.selected then Theme.Selected else Theme.Plain) name
+          ^ " " ^ Theme.paint Theme.Faint detail)
+        window
+      @ if hidden > 0 then [ faint (Printf.sprintf " and %d more" hidden) ] else []
+  | None, None -> if t.hint = "" then [] else [ faint t.hint ]
+
+let draw ?(final = false) t (term : Terminal.t) =
+  let height, columns = term.size () in
+  let rows, (row, column) = input_rows t ~columns in
+  let extra = if final then [] else extra_rows t ~columns ~height:(height / 2) in
+  (* An input taller than the terminal shows the part the cursor is in. *)
+  let room = if final then max_int else max 1 (height - 1 - List.length extra) in
+  let total = List.length rows in
+  let top = max 0 (min row (total - room)) in
+  let rows = List.filteri (fun i _ -> i >= top && i < top + room) rows in
+  let row = row - top in
+  let out = Buffer.create 1024 in
+  let move n code = if n > 0 then Buffer.add_string out (Printf.sprintf "\027[%d%c" n code) in
+  Buffer.add_string out "\027[?25l";
+  move t.drawn_row 'A';
+  Buffer.add_string out "\r\027[J";
+  Buffer.add_string out (String.concat "\r\n" (rows @ extra));
+  if final then (
+    Buffer.add_string out "\r\n";
+    t.drawn_row <- 0)
+  else (
+    move (List.length rows + List.length extra - 1 - row) 'A';
+    Buffer.add_char out '\r';
+    move column 'C';
+    t.drawn_row <- row);
+  Buffer.add_string out "\027[?25h";
+  term.output (Buffer.contents out)
+
+(* Reads a phrase. The terminal has to be in raw mode. *)
+let read t (term : Terminal.t) =
+  set t "" 0;
+  t.undo <- [];
+  t.menu <- None;
+  t.search <- None;
+  t.hint <- "";
+  t.hint_name <- None;
+  t.entry <- -1;
+  t.drawn_row <- 0;
+  (* What a name means can change with every evaluation. *)
+  Hashtbl.reset t.hints;
+  let finish result =
+    draw ~final:true t term;
+    result
+  in
+  let rec loop () =
+    (* With more keys waiting there's no point in drawing for this one. The
+       hint takes asking the server, so it waits for a pause in the typing. *)
+    if not (term.ready 0.) then (
+      draw t term;
+      if (not (term.ready 0.1)) && refresh_hint t then draw t term);
+    match feed t (Keys.decode term.input) with
+    | Continue -> loop ()
+    | Clear_screen ->
+        term.output "\027[H\027[2J";
+        t.drawn_row <- 0;
+        loop ()
+    | Submit phrase ->
+        History.add t.history phrase;
+        finish (Phrase phrase)
+    | Interrupt -> finish Interrupted
+    | End_of_input -> finish Eof
+  in
+  loop ()

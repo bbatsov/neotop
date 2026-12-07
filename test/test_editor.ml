@@ -1,0 +1,287 @@
+(* The lexer, the keys, the history and the line editor, which draws on a
+   terminal made up for the tests. *)
+
+open Neotop_client
+open Check
+
+(* Lexer *)
+
+let () =
+  let ends code = Lexer.ends_phrase (Lexer.lex code) in
+  check "a terminator ends a phrase" (ends "1 + 2;;");
+  check "nothing else does" (not (ends "1 + 2"));
+  check "a terminator in a string doesn't" (not (ends "\"1;;\""));
+  check "nor in a comment" (not (ends "1 (* ;; *)"));
+  check "nor in a quoted string" (not (ends "{|1;;|}" || ends "{id|1;;|}|id};;x"));
+  check "a comment may follow it" (ends "1;; (* done *)");
+  check "an open string swallows it" (not (ends "\"abc;;"));
+  check "an open comment too" (not (ends "(* abc;;"));
+  check "a quote in a character is no string" (ends "'\"';;");
+  check "nor is a prime in a name" (ends "let f x' = x';;");
+  check "an escaped quote stays in the string" (not (ends "\"a\\\";;"))
+
+let kinds code =
+  List.map (fun (t : Lexer.token) -> (t.kind, String.sub code t.start (t.stop - t.start))) (Lexer.lex code).tokens
+
+let () =
+  check "tokens"
+    (kinds "let x = List.map f 1.5e-3 'a' \"s\" (* c *) ~l:Some 'b;;"
+    = Lexer.[
+        (Keyword, "let"); (Lident, "x"); (Operator, "="); (Lident, "List.map"); (Lident, "f");
+        (Number, "1.5e-3"); (Char, "'a'"); (String, "\"s\""); (Comment, "(* c *)");
+        (Label, "~l:"); (Uident, "Some"); (Typevar, "'b"); (Terminator, ";;");
+      ]);
+  check "a directive starts a phrase"
+    (kinds "#use \"f\";; #show x" = Lexer.[ (Directive, "#use"); (String, "\"f\""); (Terminator, ";;"); (Directive, "#show"); (Lident, "x") ]);
+  check "elsewhere # is an operator" (kinds "o#m" = Lexer.[ (Lident, "o"); (Operator, "#"); (Lident, "m") ]);
+  check "comments nest" (kinds "(* a (* b *) c *) 1" = Lexer.[ (Comment, "(* a (* b *) c *)"); (Number, "1") ]);
+  check "an open string is unfinished" (Lexer.lex "\"abc").unfinished
+
+let () =
+  let prefix code = Lexer.prefix_at (Lexer.lex code) (String.length code) in
+  check "a qualified name" (prefix "f List.ma" = Some (2, "List.ma"));
+  check "a plain name" (prefix "x + fo" = Some (4, "fo"));
+  check "a field" (prefix "r.fie" = Some (2, "fie"));
+  check "a directive" (prefix "#us" = Some (0, "#us"));
+  check "nothing in a string" (prefix "\"List.ma" = None);
+  check "nothing for a number" (prefix "12" = None);
+  check "nothing after a space" (prefix "f " = None)
+
+let () =
+  let head code = Lexer.head_at (Lexer.lex code) (String.length code) in
+  check "the function before its arguments" (head "List.map f " = Some "List.map");
+  check "from inside an argument" (head "List.map (fun x -> x + " = Some "List.map");
+  check "after a binding" (head "let y = f x" = Some "f");
+  check "past an argument in parentheses" (head "f (g a) " = Some "f");
+  check "after a pipe" (head "x |> List.iter print_" = Some "List.iter");
+  check "the phrase before doesn't count" (head "f x;; 1 + " = None);
+  check "no function, no head" (head "1 + " = None);
+  check "nor in a string" (head "f \"x" = None)
+
+let () =
+  let matching code = Lexer.matching (Lexer.lex code) in
+  check "the delimiter before the cursor" (matching "(a (b))" 7 = Some (0, 6));
+  check "the one at the cursor" (matching "(a (b))" 3 = Some (3, 5));
+  check "one without a match" (matching "(a" 1 = None)
+
+let () =
+  let colors = !Theme.colors in
+  Theme.colors := true;
+  check_string "highlighting" ~expected:"\027[35mlet\027[0m x = \027[36m1\027[0m" (Theme.highlight "let x = 1");
+  Theme.colors := false;
+  check_string "and none of it" ~expected:"let x = 1" (Theme.highlight "let x = 1");
+  Theme.colors := colors
+
+(* Keys *)
+
+(* What was typed: the next byte of it, and whether there's more. *)
+let input_of s =
+  let pos = ref 0 in
+  let next _ =
+    if !pos < String.length s then (
+      incr pos;
+      Some s.[!pos - 1])
+    else None
+  in
+  (next, fun _ -> !pos < String.length s)
+
+let keys s =
+  let input, _ = input_of s in
+  let rec go acc = match Keys.decode input with Keys.Eof -> List.rev acc | key -> go (key :: acc) in
+  go []
+
+let () =
+  check "characters" (keys "a\xc3\xa9" = [ Char "a"; Char "\xc3\xa9" ]);
+  check "control keys" (keys "\r\t\x03\x7f\n" = [ Enter; Tab; Ctrl 'c'; Backspace; Ctrl 'j' ]);
+  check "arrows" (keys "\027[A\027[B\027[C\027[D\027OA" = [ Up; Down; Right; Left; Up ]);
+  check "with modifiers" (keys "\027[1;5D\027[1;3C" = [ Word_left; Word_right ]);
+  check "the rest of the keypad" (keys "\027[3~\027[H\027[F\027[Z" = [ Delete; Home; End; Backtab ]);
+  check "meta" (keys "\027b\027\r\027\x7f" = [ Meta 'b'; Meta_enter; Meta_backspace ]);
+  check "escape on its own" (keys "\027" = [ Escape ]);
+  check "a paste" (keys "\027[200~let x\r= 1\027[201~a" = [ Paste "let x\r= 1"; Char "a" ])
+
+(* History *)
+
+let () =
+  let file = Filename.concat (Filename.temp_dir "neotop" "history") "dir/history" in
+  let history = History.load ~file () in
+  List.iter (History.add history) [ "1;;"; "let f x =\n  x \\ 2;;"; "let f x =\n  x \\ 2;;"; "" ];
+  check "newest first, no repeats" (history.entries = [ "let f x =\n  x \\ 2;;"; "1;;" ]);
+  check "kept between runs" ((History.load ~file ()).entries = history.entries)
+
+(* A terminal with just enough of one to see what the editor drew. *)
+
+module Screen = struct
+  type t = { columns : int; rows : Bytes.t array; mutable row : int; mutable column : int }
+
+  let create columns =
+    { columns; rows = Array.init 40 (fun _ -> Bytes.make columns ' '); row = 0; column = 0 }
+
+  let write t s =
+    let n = String.length s in
+    let rec go i =
+      if i < n then
+        match s.[i] with
+        | '\027' when i + 1 < n && s.[i + 1] = '[' ->
+            let rec final j = if s.[j] >= '@' then j else final (j + 1) in
+            let stop = final (i + 2) in
+            let count = Option.value ~default:1 (int_of_string_opt (String.sub s (i + 2) (stop - i - 2))) in
+            (match s.[stop] with
+            | 'A' -> t.row <- max 0 (t.row - count)
+            | 'C' -> t.column <- min (t.columns - 1) (t.column + count)
+            | 'H' ->
+                t.row <- 0;
+                t.column <- 0
+            | 'J' ->
+                let from = if count = 2 then 0 else t.row in
+                if count <> 2 then Bytes.fill t.rows.(t.row) t.column (t.columns - t.column) ' ';
+                Array.iteri (fun i row -> if i > from || count = 2 then Bytes.fill row 0 t.columns ' ') t.rows
+            | _ -> ());
+            go (stop + 1)
+        | '\r' ->
+            t.column <- 0;
+            go (i + 1)
+        | '\n' ->
+            t.row <- t.row + 1;
+            go (i + 1)
+        | c ->
+            (* Like a real one, it wraps when the next character comes. *)
+            if t.column >= t.columns then (
+              t.column <- 0;
+              t.row <- t.row + 1);
+            Bytes.set t.rows.(t.row) t.column c;
+            t.column <- t.column + 1;
+            go (i + 1)
+    in
+    go 0
+
+  let trim_right s =
+    let rec stop i = if i > 0 && s.[i - 1] = ' ' then stop (i - 1) else i in
+    String.sub s 0 (stop (String.length s))
+
+  let lines t =
+    let lines = Array.to_list (Array.map (fun row -> trim_right (Bytes.to_string row)) t.rows) in
+    let rec drop = function "" :: rest -> drop rest | lines -> lines in
+    List.rev (drop (List.rev lines))
+
+  let terminal ?(typed = "") t : Terminal.t =
+    let input, ready = input_of typed in
+    { input; ready; output = write t; size = (fun () -> (10, t.columns)) }
+end
+
+(* The editor *)
+
+let editor ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "List.iter" ]) () =
+  let complete prefix =
+    names
+    |> List.filter (String.starts_with ~prefix)
+    |> List.map (fun name -> { Editor.name; detail = "a type" })
+  in
+  let hint name = if name = "List.map" then Some "val map : ('a -> 'b) -> 'a list -> 'b list" else None in
+  Editor.create ~complete ~hint { History.entries = history; file = None }
+
+let feed editor s = List.map (Editor.feed editor) (keys s)
+
+let typed ?history s =
+  let editor = editor ?history ?names:None () in
+  ignore (feed editor s);
+  Editor.text editor
+
+let drawn ?(columns = 40) ?(hint = false) ?final editor =
+  let screen = Screen.create columns in
+  let term = Screen.terminal screen in
+  Editor.draw editor term;
+  if hint then ignore (Editor.refresh_hint editor);
+  Editor.draw ?final editor term;
+  (Screen.lines screen, (screen.row, screen.column))
+
+let () =
+  let e = editor () in
+  check "Enter before the terminator starts a line" (feed e "let f x =\r" = List.init 10 (fun _ -> Editor.Continue));
+  check "Enter after it sends the phrase" (List.mem (Editor.Submit "let f x =\nx;;") (feed e "x;;\r"));
+  check_string "Enter on nothing does nothing" ~expected:"" (typed "\r");
+  check_string "a new line keeps the indentation" ~expected:"  let x = 1 in\n  x" (typed "  let x = 1 in\rx");
+  check_string "C-j starts a line even after a terminator" ~expected:"1;;\n" (typed "1;;\n");
+  check_string "TAB indents at the start of a line" ~expected:"a\n  b" (typed "a\r\tb");
+  check_string "a paste doesn't send anything" ~expected:"1;;\n2;;\n" (typed "\027[200~1;;\r\n2;;\r\027[201~");
+  check "C-d on nothing ends the input" (feed (editor ()) "\x04" = [ Editor.End_of_input ]);
+  check_string "and deletes otherwise" ~expected:"b" (typed "ab\x01\x04");
+  check "C-c interrupts" (feed (editor ()) "abc\x03" |> List.mem Editor.Interrupt)
+
+let () =
+  check_string "moving and inserting" ~expected:"hello, world" (typed "hello world\x01\027f,");
+  check_string "killing to the end of the line" ~expected:"hello" (typed "hello world\x01\027f\x0b");
+  check_string "and yanking it back" ~expected:"hello world" (typed "hello world\x01\027f\x0b\x19");
+  check_string "killing a word" ~expected:"hello " (typed "hello world\x17");
+  check_string "killing to the start of the line" ~expected:"a\n" (typed "a\rbcd\x15");
+  check_string "backspace takes a whole character" ~expected:"a" (typed "a\xc3\xa9\x7f");
+  check_string "undo takes back a run of typing" ~expected:"" (typed "hello\x1f");
+  check_string "and an edit" ~expected:"hello world" (typed "hello world\x17\x1f");
+  check_string "up and down move between lines" ~expected:"aXbc\nd" (typed "abc\rd\027[AX")
+
+let () =
+  check_string "TAB completes as far as the candidates agree" ~expected:"List.map" (typed "List.ma\t");
+  check_string "and then goes through them" ~expected:"List.map2" (typed "List.ma\t\t\t");
+  check_string "backwards too" ~expected:"List.mapi" (typed "List.ma\t\027[Z");
+  check_string "all the way when there's one" ~expected:"List.iter" (typed "List.it\t");
+  check_string "escape puts back what was typed" ~expected:"List.map" (typed "List.ma\t\t\t\027");
+  check_string "Enter takes the candidate and stays" ~expected:"List.map2" (typed "List.ma\t\t\t\r");
+  check_string "typing goes on" ~expected:"List.map2 f" (typed "List.ma\t\t\t f");
+  check_string "and narrows what's on offer" ~expected:"List.mapi" (typed "List.\tmapi\t");
+  check "the escapes of a character" (kinds "'\\n' '\\'' '\\x41' x" = Lexer.[ (Char, "'\\n'"); (Char, "'\\''"); (Char, "'\\x41'"); (Lident, "x") ]);
+  check_string "nothing to complete, nothing happens" ~expected:"Lisp.x" (typed "Lisp.x\t")
+
+let () =
+  let history = [ "List.map succ [1];;"; "2;;"; "1;;" ] in
+  check_string "down with nothing newer stays put" ~expected:"" (typed ~history "\027[B");
+  check_string "up goes back in history" ~expected:"2;;" (typed ~history "\027[A\027[A");
+  check_string "down comes back to what was typed" ~expected:"dra" (typed ~history "dra\027[A\027[A\027[B\027[B");
+  check_string "C-r searches it" ~expected:"List.map succ [1];;" (typed ~history "\x12succ");
+  check_string "again for an older one" ~expected:"1;;" (typed ~history "\x12;;\x12\x12");
+  check_string "C-g gives up" ~expected:"dra" (typed ~history "dra\x12succ\x07");
+  check_string "any other key takes what it found" ~expected:"List.map succ [1];" (typed ~history "\x12succ\x7f\x05\x7f")
+
+let () =
+  let draw ?columns ?hint ?final s =
+    let editor = editor () in
+    ignore (feed editor s);
+    drawn ?columns ?hint ?final editor
+  in
+  check "the prompt and the text" (draw "let x = 1" = ([ "# let x = 1" ], (0, 11)));
+  check "more lines" (draw "let x =\r1" = ([ "# let x ="; "  1" ], (1, 3)));
+  check "the cursor where it was left" (draw "let x =\r1\027[A" = ([ "# let x ="; "  1" ], (0, 3)));
+  check "a long line wraps" (draw ~columns:10 "abcdefghijkl" = ([ "# abcdefgh"; "ijkl" ], (1, 4)));
+  check "one that just fits puts the cursor on the next row"
+    (draw ~columns:10 "abcdefgh" = ([ "# abcdefgh" ], (1, 0)));
+  check "the menu goes under the input"
+    (draw "List.ma\t" = ([ "# List.map"; " List.map   a type"; " List.map2  a type"; " List.mapi  a type" ], (0, 10)));
+  check "with a count of what doesn't fit"
+    (let editor = editor ~names:(List.init 12 (Printf.sprintf "x%02d")) () in
+     ignore (feed editor "x\t");
+     match List.rev (fst (drawn editor)) with last :: _ -> last = " and 7 more" | [] -> false);
+  check "and so does the hint"
+    (draw ~hint:true "List.map f " = ([ "# List.map f"; "val map : ('a -> 'b) -> 'a list -> 'b l" ], (0, 13)));
+  check "neither is left behind"
+    (draw ~hint:true ~final:true "List.map f " = ([ "# List.map f" ], (1, 0)));
+  check "what's taller than the terminal shows the cursor's part"
+    (draw "1\r2\r3\r4\r5\r6\r7\r8\r9\r10\r11\r12"
+    = ([ "  4"; "  5"; "  6"; "  7"; "  8"; "  9"; "  10"; "  11"; "  12" ], (8, 4)))
+
+let () =
+  let read ?(history = []) input =
+    let editor = editor ~history () in
+    let screen = Screen.create 40 in
+    let result = Editor.read editor (Screen.terminal ~typed:input screen) in
+    (result, Screen.lines screen)
+  in
+  check "reading a phrase" (read "1 +\r2;;\r" = (Editor.Phrase "1 +\n2;;", [ "# 1 +"; "  2;;" ]));
+  check "an interrupt leaves the line there" (read "abc\x03" = (Editor.Interrupted, [ "# abc" ]));
+  check "the end of the input" (read "\x04" = (Editor.Eof, [ "#" ]));
+  check "a terminal that went away" (read "" = (Editor.Eof, [ "#" ]));
+  check "shorter text leaves nothing of the longer" (read "a\rb\rc\x7f\x7f\x7f\x7f;;\r" = (Editor.Phrase "a;;", [ "# a;;" ]));
+  let editor = editor () in
+  ignore (Editor.read editor (Screen.terminal ~typed:"1;;\r" (Screen.create 40)));
+  check "what was read is in the history"
+    (Editor.read editor (Screen.terminal ~typed:"\027[A\r" (Screen.create 40)) = Editor.Phrase "1;;")
+
+let () = finish ()

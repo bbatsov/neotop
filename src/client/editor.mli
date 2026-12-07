@@ -1,0 +1,26 @@
+(** The line editor. *)
+
+type t
+
+type candidate = { name : string; detail : string }
+(** A completion, and what to say about it: its type or its kind. *)
+
+val create :
+  ?complete:(string -> candidate list) -> ?hint:(string -> string option) -> History.t -> t
+(** [complete] gives the completions of a prefix, and [hint] the line to
+    show under the input for the name of a function being applied. *)
+
+type result = Phrase of string | Interrupted | Eof
+
+val read : t -> Terminal.t -> result
+(** Reads a phrase, up to its terminator, and adds it to the history. The
+    terminal has to be in raw mode: see [Terminal.with_raw]. *)
+
+(** {1 The parts of [read]} *)
+
+type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
+
+val feed : t -> Keys.t -> outcome
+val refresh_hint : t -> bool
+val draw : ?final:bool -> t -> Terminal.t -> unit
+val text : t -> string

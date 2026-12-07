@@ -1,0 +1,6 @@
+(library
+ (name neotop_client)
+ (libraries neotop.nrepl unix)
+ (foreign_stubs
+  (language c)
+  (names terminal_stubs)))

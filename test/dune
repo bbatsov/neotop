@@ -1,0 +1,8 @@
+(library
+ (name check)
+ (modules check))
+
+(test
+ (name test_editor)
+ (modules test_editor)
+ (libraries check neotop_client))
