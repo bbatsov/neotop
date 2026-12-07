@@ -30,7 +30,8 @@ Enter #help;; for help.
 ```
 
 Enter sends a phrase once it has its `;;` and starts a new line before
-that. TAB completes, with the candidates and their types in a menu, and the
+that. TAB completes, with the candidates and their types in a menu
+(packages in `#require "..."` and files in `#use "..."` too), and the
 type of the function you're applying shows up under the input. The keys
 are Emacs's, as in readline: C-a, C-e, M-b, M-f, C-k, C-y, C-_ to undo, C-r
 to search the history, C-j for a new line anywhere. Ctrl-C drops what

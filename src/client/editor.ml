@@ -21,7 +21,7 @@ type search = {
 
 type t = {
   history : History.t;
-  complete : string -> candidate list;
+  complete : ?directive:string -> string -> candidate list;
   hint_for : string -> string option;
   mutable text : string;
   mutable lexed : Lexer.t;  (* [text]'s tokens, kept up by [set] *)
@@ -42,7 +42,7 @@ type t = {
 type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
 type result = Phrase of string | Interrupted | Eof
 
-let create ?(complete = fun _ -> []) ?(hint = fun _ -> None) history =
+let create ?(complete = fun ?directive:_ _ -> []) ?(hint = fun _ -> None) history =
   {
     history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
     kill = ""; menu = None; search = None; hint = ""; hint_name = None;
@@ -197,10 +197,15 @@ let common_prefix a b =
    as the candidates agree, and all the way when there's only one. *)
 let offer t ~tab =
   t.menu <- None;
-  match Lexer.prefix_at t.lexed t.cursor with
+  let target =
+    match Lexer.argument_at t.lexed t.cursor with
+    | Some (start, directive, prefix) -> Some (start, prefix, Some directive)
+    | None -> Option.map (fun (start, prefix) -> (start, prefix, None)) (Lexer.prefix_at t.lexed t.cursor)
+  in
+  match target with
   | None -> ()
-  | Some (start, prefix) -> (
-      match t.complete prefix with
+  | Some (start, prefix, directive) -> (
+      match t.complete ?directive prefix with
       | [] -> ()
       | [ only ] when tab ->
           remember t;

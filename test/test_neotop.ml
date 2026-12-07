@@ -194,6 +194,31 @@ let () =
   check "completes directives" (List.mem ("#use", "directive", None) (candidates "#us"));
   check "completes nothing for a module that isn't there" (candidates "Nope.x" = [])
 
+let () =
+  let arguments directive prefix =
+    match
+      Bencode.dict_get "completions"
+        (Client.ask client "completions"
+           [ ("prefix", Bencode.Str prefix); ("ocaml/directive", Bencode.Str directive) ])
+    with
+    | Some (Bencode.List l) ->
+        List.filter_map
+          (function
+            | Bencode.Dict c -> Some (Option.get (Bencode.dict_get_str "candidate" c), Option.get (Bencode.dict_get_str "type" c))
+            | _ -> None)
+          l
+    | _ -> []
+  in
+  check "#require completes to packages" (List.mem ("str", "package") (arguments "require" "st"));
+  let dir = Filename.temp_dir "neotop" "files" in
+  Unix.mkdir (Filename.concat dir "sub") 0o700;
+  Out_channel.with_open_text (Filename.concat dir "one.ml") ignore;
+  Out_channel.with_open_text (Filename.concat dir ".hidden") ignore;
+  check "#use completes to files, with what was typed of the directory"
+    (arguments "use" (dir ^ "/") = [ (dir ^ "/one.ml", "file"); (dir ^ "/sub/", "directory") ]);
+  check "and to the ones that start as the name does" (arguments "use" (dir ^ "/o") = [ (dir ^ "/one.ml", "file") ]);
+  check "other directives take nothing we know of" (arguments "help" "" = [])
+
 let info sym =
   match Bencode.dict_get "info" (Client.ask client "lookup" [ ("sym", Bencode.Str sym) ]) with
   | Some (Bencode.Dict info) -> Some info

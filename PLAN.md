@@ -202,6 +202,10 @@ connect and get a working OCaml REPL.
 OCaml-specific ops, under an `ocaml/` prefix, the way cider-nrepl
 namespaces its own:
 
+- `completions` takes an `ocaml/directive` next to the `prefix`, for the
+  string a directive takes: with `require` the candidates are findlib
+  packages, and with `use`, `load`, `directory` and the like, files as the
+  server sees them.
 - `ocaml/type-of`: the type of an expression in the current environment,
   without evaluating it.
 - `ocaml/eldoc`: the signature of the function being applied at point,

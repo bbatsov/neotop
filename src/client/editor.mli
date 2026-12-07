@@ -6,8 +6,12 @@ type candidate = { name : string; detail : string }
 (** A completion, and what to say about it: its type or its kind. *)
 
 val create :
-  ?complete:(string -> candidate list) -> ?hint:(string -> string option) -> History.t -> t
-(** [complete] gives the completions of a prefix, and [hint] the line to
+  ?complete:(?directive:string -> string -> candidate list) ->
+  ?hint:(string -> string option) ->
+  History.t ->
+  t
+(** [complete] gives the completions of a prefix, which is the start of a
+    name, or of the string that [directive] takes. [hint] gives the line to
     show under the input for the name of a function being applied. *)
 
 type result = Phrase of string | Interrupted | Eof

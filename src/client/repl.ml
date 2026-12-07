@@ -51,8 +51,9 @@ let ask client ~wait op fields =
   try Some (Client.ask ~deadline:(Unix.gettimeofday () +. wait) client op fields)
   with Transport.Timeout -> None
 
-let complete client prefix =
-  match ask client ~wait:1. "completions" [ ("prefix", Bencode.Str prefix) ] with
+let complete client ?directive prefix =
+  let directive = Option.fold ~none:[] ~some:(fun d -> [ ("ocaml/directive", Bencode.Str d) ]) directive in
+  match ask client ~wait:1. "completions" (("prefix", Bencode.Str prefix) :: directive) with
   | None -> []
   | Some response -> (
       match Bencode.dict_get "completions" response with

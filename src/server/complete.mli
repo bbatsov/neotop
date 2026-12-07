@@ -7,3 +7,8 @@ type candidate = {
 }
 
 val complete : string -> candidate list
+
+val argument : directive:string -> string -> candidate list
+(** What the string a directive takes could be, given how it starts:
+    packages for [require], files for the directives that take one. The
+    directive comes without its [#]. *)

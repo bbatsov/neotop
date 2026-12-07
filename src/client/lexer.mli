@@ -33,6 +33,10 @@ val ends_phrase : t -> bool
 val prefix_at : t -> int -> (int * string) option
 (** The name to complete before that offset, and where it starts. *)
 
+val argument_at : t -> int -> (int * string * string) option
+(** For an offset in the string a directive takes: where the part to
+    complete starts, the directive's name and that part. *)
+
 val head_at : t -> int -> string option
 (** The name of the function being applied around that offset. *)
 

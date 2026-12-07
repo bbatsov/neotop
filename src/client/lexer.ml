@@ -187,6 +187,23 @@ let prefix_at ({ source = s; _ } as lexed) cursor =
     if start >= cursor || is_digit s.[start] then None
     else Some (start, String.sub s start (cursor - start))
 
+(* The string a directive takes, when the cursor is in it: where what's
+   being typed starts, the directive without its #, and what's typed.
+   #require takes several packages with commas between them. *)
+let argument_at { source = s; tokens; unfinished } cursor =
+  let rec find = function
+    | { kind = Directive; start; stop } :: ({ kind = String; _ } as string) :: rest
+      when s.[string.start] = '"'
+           && string.start < cursor
+           && (cursor < string.stop || (unfinished && rest = [])) ->
+        let rec back i = if i > string.start + 1 && s.[i - 1] <> ',' then back (i - 1) else i in
+        let from = back cursor in
+        Some (from, String.sub s (start + 1) (stop - start - 1), String.sub s from (cursor - from))
+    | _ :: rest -> find rest
+    | [] -> None
+  in
+  find tokens
+
 (* The function whose arguments the cursor is among, or failing that the
    one applied around it. It's a guess from the tokens: it walks back to
    where the application starts and takes the name there. *)

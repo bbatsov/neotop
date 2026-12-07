@@ -113,3 +113,42 @@ let complete prefix =
         true))
     candidates
   |> List.stable_sort (fun a b -> String.compare a.name b.name)
+
+(* What can go in the string a directive takes: a findlib package for
+   #require, and a file for the ones that read or load one. *)
+
+let packages prefix =
+  Fl_package_base.list_packages ()
+  |> List.filter (String.starts_with ~prefix)
+  |> List.map (fun name ->
+         let detail = try Some (Findlib.package_property [] name "description") with Not_found -> None in
+         { name; kind = "package"; detail })
+
+let files prefix =
+  (* What was typed of the directory stays as it was typed. *)
+  let dir, base =
+    match String.rindex_opt prefix '/' with
+    | Some slash -> (String.sub prefix 0 (slash + 1), String.sub prefix (slash + 1) (String.length prefix - slash - 1))
+    | None -> ("", prefix)
+  in
+  match Sys.readdir (if dir = "" then "." else dir) with
+  | exception Sys_error _ -> []
+  | entries ->
+      Array.to_list entries
+      |> List.filter (fun entry ->
+             String.starts_with ~prefix:base entry && (base <> "" || entry.[0] <> '.'))
+      |> List.map (fun entry ->
+             let name = dir ^ entry in
+             if try Sys.is_directory name with Sys_error _ -> false then
+               { name = name ^ "/"; kind = "directory"; detail = None }
+             else { name; kind = "file"; detail = None })
+
+let argument ~directive prefix =
+  let candidates =
+    match directive with
+    | "require" -> packages prefix
+    | "use" | "use_output" | "mod_use" | "load" | "load_rec" | "directory" | "remove_directory" | "cd" ->
+        files prefix
+    | _ -> []
+  in
+  List.sort (fun a b -> String.compare a.name b.name) candidates

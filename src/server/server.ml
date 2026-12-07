@@ -123,7 +123,9 @@ let completions conn request =
             B.Dict
               ([ ("candidate", B.Str c.name); ("type", B.Str c.kind) ]
               @ match c.detail with Some d -> [ ("sig", B.Str d) ] | None -> []))
-          (Complete.complete prefix)
+          (match B.dict_get_str "ocaml/directive" request with
+          | Some directive -> Complete.argument ~directive prefix
+          | None -> Complete.complete prefix)
       in
       finish conn request [ ("completions", B.List candidates) ])
 

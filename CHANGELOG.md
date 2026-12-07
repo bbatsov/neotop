@@ -13,3 +13,5 @@
 - `--dune` loads the libraries of the dune project in the current
   directory.
 - `#doc` prints the signature and the doc comment of a name.
+- TAB in the string a directive takes completes to findlib packages for
+  `#require`, and to files for `#use`, `#load`, `#directory` and the like.

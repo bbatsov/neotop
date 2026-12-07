@@ -45,7 +45,13 @@ let () =
   check "a directive" (prefix "#us" = Some (0, "#us"));
   check "nothing in a string" (prefix "\"List.ma" = None);
   check "nothing for a number" (prefix "12" = None);
-  check "nothing after a space" (prefix "f " = None)
+  check "nothing after a space" (prefix "f " = None);
+  let argument code = Lexer.argument_at (Lexer.lex code) (String.length code) in
+  check "the string of a directive" (argument "#require \"st" = Some (10, "require", "st"));
+  check "its last package" (argument "#require \"str,un" = Some (14, "require", "un"));
+  check "a file's path" (argument "1;; #use \"src/fo" = Some (10, "use", "src/fo"));
+  check "not once the string is closed" (argument "#use \"a.ml\"" = None);
+  check "any other string is no argument" (argument "print \"st" = None)
 
 let () =
   let head code = Lexer.head_at (Lexer.lex code) (String.length code) in
@@ -172,8 +178,8 @@ end
 (* The editor *)
 
 let editor ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "List.iter" ]) () =
-  let complete prefix =
-    names
+  let complete ?directive prefix =
+    (if directive = Some "require" then [ "str"; "stdlib-shims" ] else names)
     |> List.filter (String.starts_with ~prefix)
     |> List.map (fun name -> { Editor.name; detail = "a type" })
   in
@@ -229,6 +235,7 @@ let () =
   check_string "typing goes on" ~expected:"List.map2 f" (typed "List.ma\t\t\t f");
   check_string "and narrows what's on offer" ~expected:"List.mapi" (typed "List.\tmapi\t");
   check "the escapes of a character" (kinds "'\\n' '\\'' '\\x41' x" = Lexer.[ (Char, "'\\n'"); (Char, "'\\''"); (Char, "'\\x41'"); (Lident, "x") ]);
+  check_string "a directive's string gets what the directive takes" ~expected:"#require \"str" (typed "#require \"st\t\t");
   check_string "nothing to complete, nothing happens" ~expected:"Lisp.x" (typed "Lisp.x\t")
 
 let () =
