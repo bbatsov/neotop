@@ -121,7 +121,12 @@ let packages prefix =
   Fl_package_base.list_packages ()
   |> List.filter (String.starts_with ~prefix)
   |> List.map (fun name ->
-         let detail = try Some (Findlib.package_property [] name "description") with Not_found -> None in
+         (* A description can run to several lines, and the first says it. *)
+         let detail =
+           match String.split_on_char '\n' (Findlib.package_property [] name "description") with
+           | line :: _ -> Some (String.trim line)
+           | [] | (exception Not_found) -> None
+         in
          { name; kind = "package"; detail })
 
 let files prefix =

@@ -30,6 +30,15 @@ let () =
 let start args =
   match Launch.start args with Ok server -> server | Error message -> failwith message
 
+(* A findlib package of the tests' own, with a description of two lines. *)
+let () =
+  let dir = Filename.temp_dir "neotop" "packages" in
+  Unix.mkdir (Filename.concat dir "neotop-fake") 0o700;
+  Out_channel.with_open_text (Filename.concat dir "neotop-fake/META") (fun oc ->
+      output_string oc "description = \"A fake package.\nWith more to say.\"\n");
+  let path = match Sys.getenv_opt "OCAMLPATH" with Some p when p <> "" -> dir ^ ":" ^ p | _ -> dir in
+  Unix.putenv "OCAMLPATH" path
+
 let server =
   Unix.putenv "NEOTOP_SERVER" Sys.argv.(1);
   start [ "-noinit" ]
@@ -209,6 +218,17 @@ let () =
           l
     | _ -> []
   in
+  let details prefix =
+    match
+      Bencode.dict_get "completions"
+        (Client.ask client "completions"
+           [ ("prefix", Bencode.Str prefix); ("ocaml/directive", Bencode.Str "require") ])
+    with
+    | Some (Bencode.List l) ->
+        List.filter_map (function Bencode.Dict c -> Bencode.dict_get_str "sig" c | _ -> None) l
+    | _ -> []
+  in
+  check "a package's description is its first line" (details "neotop-fa" = [ "A fake package." ]);
   check "#require completes to packages" (List.mem ("str", "package") (arguments "require" "st"));
   let dir = Filename.temp_dir "neotop" "files" in
   Unix.mkdir (Filename.concat dir "sub") 0o700;
