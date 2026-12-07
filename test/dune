@@ -3,6 +3,13 @@
  (modules check))
 
 (test
+ (name test_neotop)
+ (modules test_neotop)
+ (libraries check neotop_client)
+ (action
+  (run %{test} %{dep:../bin/server_main.bc} %{dep:../bin/main.exe})))
+
+(test
  (name test_editor)
  (modules test_editor)
  (libraries check neotop_client))

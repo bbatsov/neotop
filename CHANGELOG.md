@@ -5,6 +5,11 @@
 - The toplevel behind an nREPL server, `neotop-server`: `eval`, `load-file`,
   `interrupt`, `stdin`, `completions`, `lookup`, the session ops and
   `ocaml/type-of`.
+- The `neotop` command: `eval`, `load`, `type`, `doc`, `complete`,
+  `interrupt` and `server`, with `--format json` and `--timeout`.
+- The REPL, with a line editor on a terminal: phrases of several lines,
+  highlighting, history, completion with types and the type of the
+  function being applied under the input.
 - `--dune` loads the libraries of the dune project in the current
   directory.
 - `#doc` prints the signature and the doc comment of a name.

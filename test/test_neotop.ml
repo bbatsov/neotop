@@ -1,0 +1,287 @@
+(* Unit tests for the wire format, and the server's ops against a real
+   server process. *)
+
+open Neotop_nrepl
+open Neotop_client
+
+open Check
+
+(* Bencode *)
+
+let () =
+  let msg =
+    Bencode.Dict
+      [ ("op", Str "eval"); ("n", Int (-42)); ("l", List [ Str ""; Str "a:b"; Dict [] ]) ]
+  in
+  let encoded = Bencode.encode msg in
+  check_string "keys are sorted" ~expected:"d1:ll0:3:a:bdee1:ni-42e2:op4:evale" encoded;
+  (match Bencode.decode encoded with
+  | Some (Bencode.Dict d, next) ->
+      check "decodes what it encoded" (Bencode.dict_get_str "op" d = Some "eval");
+      check "reads the whole value" (next = String.length encoded)
+  | _ -> check "decodes a dict" false);
+  check "a truncated value is not an error"
+    (Bencode.decode (String.sub encoded 0 10) = None);
+  check "junk is an error"
+    (match Bencode.decode "x" with exception Bencode.Error _ -> true | _ -> false)
+
+(* The server *)
+
+let start args =
+  match Launch.start args with Ok server -> server | Error message -> failwith message
+
+let server =
+  Unix.putenv "NEOTOP_SERVER" Sys.argv.(1);
+  start [ "-noinit" ]
+
+let client = server.client
+
+type evaluation = { values : string list; out : string; err : string; status : Evaluation.status }
+
+let run ?(client = client) ?timeout op fields =
+  let out = Buffer.create 64 and err = Buffer.create 64 in
+  let r =
+    Evaluation.run ?timeout ~on_out:(Buffer.add_string out) ~on_err:(Buffer.add_string err) ~on_value:ignore
+      client op fields
+  in
+  { values = r.values; out = Buffer.contents out; err = Buffer.contents err; status = r.status }
+
+let eval ?client ?timeout code = run ?client ?timeout "eval" [ ("code", Bencode.Str code) ]
+
+(* A server that listens, as [neotop server] starts it, for the tests that
+   take more than one connection. *)
+let listening =
+  let r, w = Unix.pipe ~cloexec:true () in
+  let pid =
+    Unix.create_process Sys.argv.(1)
+      [| Sys.argv.(1); "-noinit"; "--no-port-file" |]
+      Unix.stdin w Unix.stderr
+  in
+  Unix.close w;
+  let banner = Option.value ~default:"" (In_channel.input_line (Unix.in_channel_of_descr r)) in
+  check "a server says where it listens, as nREPL's does"
+    (String.starts_with ~prefix:"nREPL server started on port " banner);
+  let port = Scanf.sscanf banner "nREPL server started on port %d" Fun.id in
+  (pid, port)
+
+let () =
+  let r = Client.ask client "describe" [] in
+  check "describe lists the ops"
+    (match Bencode.dict_get "ops" r with
+    | Some (Bencode.List ops) -> List.mem (Bencode.Str "eval") ops
+    | _ -> false);
+  check "describe has the OCaml version"
+    (match Bencode.dict_get "versions" r with
+    | Some (Bencode.Dict v) -> Bencode.dict_get_str "ocaml" v = Some Sys.ocaml_version
+    | _ -> false)
+
+let () =
+  let r = eval "let x = 1;; x + 1" in
+  check "a value per phrase, the last ;; optional"
+    (r.values = [ "val x : int = 1\n"; "- : int = 2\n" ]);
+  check "evaluations succeed" (r.status = Ok);
+  let r = eval "x * 2;;" in
+  check "bindings persist" (r.values = [ "- : int = 2\n" ])
+
+let () =
+  let order = ref [] in
+  let note what s = order := (what, s) :: !order in
+  ignore
+    (Evaluation.run ~on_out:(note "out") ~on_err:(note "err") ~on_value:(note "value") client
+       "eval"
+       [ ("code", Bencode.Str "print_string \"a\";; prerr_string \"b\"; print_string \"c\"; 7") ]);
+  check "output comes before the value of its phrase"
+    (List.filter (fun (what, _) -> what <> "err") (List.rev !order)
+    = [ ("out", "a"); ("value", "- : unit = ()\n"); ("out", "c"); ("value", "- : int = 7\n") ]);
+  check "stderr comes as err" (List.mem ("err", "b") !order)
+
+let () =
+  let r = eval "let ok = 1;; 1 + \"a\";; let never = 2" in
+  check "a type error fails the evaluation" (r.status = Failed);
+  check "the error is the compiler's" (contains ~sub:"Error: This constant has type string" r.err);
+  check "the error shows the code" (contains ~sub:"1 + \"a\"" r.err);
+  check "phrases before the error ran" (r.values = [ "val ok : int = 1\n" ]);
+  let r = eval "never" in
+  check "phrases after the error didn't" (r.status = Failed);
+  let r = eval "failwith \"boom\"" in
+  check "an exception fails the evaluation" (r.status = Failed);
+  check_string "the exception prints as in the toplevel"
+    ~expected:"Exception: Failure \"boom\".\n" r.err;
+  let r = eval "1 +" in
+  check "a syntax error fails the evaluation" (r.status = Failed && contains ~sub:"Syntax error" r.err);
+  let r = eval "40 + 2" in
+  check_string "no blank line after an earlier error" ~expected:"- : int = 42\n"
+    (String.concat "" r.values)
+
+let () =
+  let id = Client.send client "eval" [ ("code", Bencode.Str "while true do ignore (ref 0) done") ] in
+  Unix.sleepf 0.3;
+  let r = Client.ask client "interrupt" [] in
+  check "interrupt finds the evaluation" (not (Client.has_status "session-idle" r));
+  let interrupted = ref false in
+  Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
+      if Client.has_status "interrupted" r then interrupted := true);
+  check "the evaluation ends interrupted" !interrupted;
+  check "the toplevel works after an interrupt" ((eval "1 + 1").values = [ "- : int = 2\n" ]);
+  let r = Client.ask client "interrupt" [] in
+  check "nothing to interrupt when idle" (Client.has_status "session-idle" r);
+  let r = eval ~timeout:0.5 "while true do ignore (ref 0) done" in
+  check "a timeout interrupts" (r.status = Timed_out);
+  check "the toplevel works after a timeout" ((eval "2 + 2").values = [ "- : int = 4\n" ])
+
+let busy seconds = Printf.sprintf "let t = Sys.time () in while Sys.time () -. t < %f do ignore (ref 0) done" seconds
+
+let () =
+  let id = Client.send client "eval" [ ("code", Bencode.Str "while true do print_string (String.make 10000 'x') done") ] in
+  Unix.sleepf 0.3;
+  for _ = 1 to 5 do
+    ignore (Client.send client "interrupt" []);
+    Unix.sleepf 0.01
+  done;
+  let finished = ref false in
+  (try
+     Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
+         if Client.has_status "done" r then finished := true)
+   with Transport.Timeout -> ());
+  check "an evaluation interrupted many times still ends" !finished;
+  Unix.sleepf 0.2;
+  check "and the toplevel works after" ((eval "3 + 3").values = [ "- : int = 6\n" ])
+
+let () =
+  let port = snd listening in
+  let gone = Client.connect port in
+  ignore (Client.send gone "eval" [ ("code", Bencode.Str (busy 0.5 ^ "; 42")) ]);
+  Unix.sleepf 0.1;
+  Client.close gone;
+  let next = Client.connect port in
+  check "a new connection doesn't get the answers to one that left"
+    ((eval ~client:next "1 + 1").values = [ "- : int = 2\n" ]);
+  let null = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+  let pid =
+    Unix.create_process Sys.argv.(2)
+      [| Sys.argv.(2); "eval"; "-p"; string_of_int port; "while true do ignore (ref 0) done" |]
+      Unix.stdin Unix.stdout null
+  in
+  Unix.sleepf 0.5;
+  Unix.kill pid Sys.sigint;
+  check "Ctrl-C ends neotop eval with 1" (snd (Unix.waitpid [] pid) = Unix.WEXITED 1);
+  check "and stops the code" ((eval ~client:next ~timeout:5. "4 + 4").values = [ "- : int = 8\n" ]);
+  Client.close next;
+  Unix.kill (fst listening) Sys.sigterm;
+  check "SIGTERM ends a server" (snd (Unix.waitpid [] (fst listening)) = Unix.WEXITED 0)
+
+let candidates prefix =
+  match Bencode.dict_get "completions" (Client.ask client "completions" [ ("prefix", Bencode.Str prefix) ]) with
+  | Some (Bencode.List l) ->
+      List.filter_map
+        (function
+          | Bencode.Dict c ->
+              Some
+                ( Option.get (Bencode.dict_get_str "candidate" c),
+                  Option.get (Bencode.dict_get_str "type" c),
+                  Bencode.dict_get_str "sig" c )
+          | _ -> None)
+        l
+  | _ -> []
+
+let () =
+  check "completes a module's values, with their types"
+    (List.mem ("List.map", "value", Some "('a -> 'b) -> 'a list -> 'b list") (candidates "List.ma"));
+  check "completes modules" (List.mem ("List", "module", None) (candidates "Lis"));
+  check "completes what the session defined" (List.mem ("x", "value", Some "int") (candidates "x"));
+  check "completes constructors" (List.exists (fun (c, k, _) -> c = "Some" && k = "constructor") (candidates "So"));
+  check "completes keywords" (List.mem ("match", "keyword", None) (candidates "mat"));
+  check "completes directives" (List.mem ("#use", "directive", None) (candidates "#us"));
+  check "completes nothing for a module that isn't there" (candidates "Nope.x" = [])
+
+let info sym =
+  match Bencode.dict_get "info" (Client.ask client "lookup" [ ("sym", Bencode.Str sym) ]) with
+  | Some (Bencode.Dict info) -> Some info
+  | _ -> None
+
+let () =
+  (match info "List.map" with
+  | Some i ->
+      check_string "lookup has the signature" ~expected:"val map : ('a -> 'b) -> 'a list -> 'b list"
+        (Option.value ~default:"" (Bencode.dict_get_str "sig" i));
+      check "lookup has the doc comment"
+        (contains ~sub:"applies function" (Option.value ~default:"" (Bencode.dict_get_str "doc" i)));
+      check "lookup has the file"
+        (String.ends_with ~suffix:"list.mli" (Option.value ~default:"" (Bencode.dict_get_str "file" i)));
+      check "lookup has the line" (match Bencode.dict_get "line" i with Some (Bencode.Int n) -> n > 0 | _ -> false)
+  | None -> check "lookup finds List.map" false);
+  let r = eval "#doc List.map;;" in
+  check "#doc prints the signature and the doc comment"
+    (String.starts_with ~prefix:"val map : ('a -> 'b) -> 'a list -> 'b list\n\n[map f" r.out);
+  check_string "#doc says so when there's nothing" ~expected:"Nothing known about Nope.x.\n" (eval "#doc Nope.x;;").out;
+  check "#help knows about #doc" (contains ~sub:"#doc" (eval "#help;;").out);
+  ignore (eval "(** Twice as much. *)\nlet double x = x * 2;;");
+  check "lookup has the doc comment of what the toplevel defined"
+    (Option.bind (info "double") (Bencode.dict_get_str "doc") = Some "Twice as much.");
+  ignore (eval "let double x = x + x;;");
+  check "and forgets it when the value is defined again"
+    (Option.bind (info "double") (Bencode.dict_get_str "doc") = None);
+  check "lookup finds types" (Option.bind (info "option") (Bencode.dict_get_str "kind") = Some "type");
+  check "lookup finds modules" (Option.bind (info "List") (Bencode.dict_get_str "kind") = Some "module");
+  check "lookup finds constructors"
+    (Option.bind (info "Some") (Bencode.dict_get_str "sig") = Some "Some : 'a -> 'a option");
+  check "lookup finds nothing for an unknown name" (info "nope_nope" = None)
+
+let () =
+  let r = Client.ask client "ocaml/type-of" [ ("code", Bencode.Str "fun f -> List.map f [1; 2]") ] in
+  check "type-of types an expression" (Client.str "type" r = Some "(int -> 'a) -> 'a list");
+  let r = Client.ask client "ocaml/type-of" [ ("code", Bencode.Str "1 + \"a\"") ] in
+  check "type-of reports a type error"
+    (Client.has_status "type-error" r && contains ~sub:"Error" (Option.value ~default:"" (Client.str "err" r)))
+
+let () =
+  ignore (Client.ask client "stdin" [ ("stdin", Bencode.Str "hello\n") ]);
+  check "stdin reaches the code" ((eval "read_line ()").values = [ "- : string = \"hello\"\n" ])
+
+let () =
+  let file = Filename.temp_file "neotop" ".ml" in
+  Out_channel.with_open_text file (fun oc -> output_string oc "let loaded = 41 + 1\n");
+  let r = run "load-file" [ ("file-path", Bencode.Str file) ] in
+  Sys.remove file;
+  check "load-file evaluates the file" (r.values = [ "val loaded : int = 42\n" ]);
+  let r = run "load-file" [ ("file-path", Bencode.Str "/no/such/file.ml") ] in
+  check "load-file fails for a missing file" (r.status = Failed);
+  let r = run "load-file" [ ("file", Bencode.Str "let sent = 1 +"); ("file-path", Bencode.Str "sent.ml") ] in
+  check "load-file takes the contents, and names the file in errors"
+    (r.status = Failed && contains ~sub:"File \"sent.ml\", line 1" r.err)
+
+let () =
+  let r = eval "#require \"str\";; Str.string_match (Str.regexp \"a+\") \"aaa\" 0" in
+  check "#require loads a findlib package" (r.values = [ "- : bool = true\n" ])
+
+let () =
+  let session = Client.str "new-session" (Client.ask client "clone" []) in
+  check "clone makes a session" (session <> None);
+  let sessions = Client.ask client "ls-sessions" [] in
+  check "ls-sessions lists it"
+    (match Bencode.dict_get "sessions" sessions with
+    | Some (Bencode.List l) -> List.mem (Bencode.Str (Option.get session)) l
+    | _ -> false);
+  let r = Client.ask client "eval" [ ("code", Bencode.Str "1"); ("session", Bencode.Str "nope") ] in
+  check "an unknown session is an error" (Client.has_status "unknown-session" r);
+  let r = Client.ask client "frobnicate" [] in
+  check "an unknown op is an error" (Client.has_status "unknown-op" r && Client.has_status "done" r)
+
+let () =
+  check "a server left alone exits with 0" (Launch.stop server = 0);
+  check "the server exits with its client"
+    (match Unix.kill server.pid 0 with exception Unix.Unix_error (Unix.ESRCH, _, _) -> true | () -> false);
+  let init = Filename.temp_file "neotop" ".ml" in
+  Out_channel.with_open_text init (fun ch -> output_string ch "print_newline ();;\nlet from_init = 1;;\n");
+  let server = start [ "-init"; init ] in
+  check "the init file gets loaded, and may print"
+    ((eval ~client:server.client "from_init").values = [ "- : int = 1\n" ]);
+  ignore (Launch.stop server);
+  let server = start [ "-noinit" ] in
+  check "#quit ends the server"
+    (match eval ~client:server.client "#quit;;" with exception Client.Closed -> true | _ -> false);
+  ignore (Launch.stop server);
+  let server = start [ "-noinit" ] in
+  (try ignore (eval ~client:server.client "exit 3;;") with Client.Closed -> ());
+  check "the server's exit status is the code's" (Launch.stop server = 3);
+  finish ()

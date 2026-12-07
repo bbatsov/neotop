@@ -1,4 +1,10 @@
 (executable
+ (name main)
+ (public_name neotop)
+ (modules main)
+ (libraries neotop_client))
+
+(executable
  (name server_main)
  (public_name neotop-server)
  (modules server_main)
