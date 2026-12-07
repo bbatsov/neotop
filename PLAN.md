@@ -284,6 +284,11 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   signature item. Gotcha: `val_loc` says `list.mli`, while the file to read
   is `stdlib__List.cmti`, so the `.cmti` is found from the compilation
   unit's name, not from the location.
+- Gotcha: the comment a file starts with is an `ocaml.text` attribute, not
+  an `ocaml.doc` one, since it stands by itself. And `Stdlib.Option` is an
+  alias whose own doc comment is only `@canonical Stdlib.Option`: the docs
+  are at the top of `stdlib__Option.cmti`, which
+  `Env.normalize_module_path` leads to.
 - Gotcha: the environment doesn't keep the doc comment of a `let`. It's an
   attribute of the binding, and a value's `val_attributes` come from the
   pattern. So the evaluator keeps the bindings' attributes by name as

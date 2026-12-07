@@ -1,10 +1,13 @@
 open Neotop_nrepl
 
-let doc_of_attributes (attrs : Parsetree.attributes) =
+(* A doc comment is an ocaml.doc attribute on what it documents. One that
+   stands by itself, as the comment a file starts with does, is an
+   ocaml.text attribute, which [floating] takes as well. *)
+let doc_of_attributes ?(floating = false) (attrs : Parsetree.attributes) =
   List.find_map
     (fun (a : Parsetree.attribute) ->
       match (a.attr_name.txt, a.attr_payload) with
-      | ( ("ocaml.doc" | "doc"),
+      | ( name,
           PStr
             [
               {
@@ -18,7 +21,8 @@ let doc_of_attributes (attrs : Parsetree.attributes) =
                       _ );
                 _;
               };
-            ] ) ->
+            ] )
+        when name = "ocaml.doc" || name = "doc" || (floating && (name = "ocaml.text" || name = "text")) ->
           Some (String.trim s)
       | _ -> None)
     attrs
@@ -122,18 +126,21 @@ let unit_doc = function
   | Interface sg ->
       List.find_map
         (fun (item : Typedtree.signature_item) ->
-          match item.sig_desc with Tsig_attribute a -> doc_of_attributes [ a ] | _ -> None)
+          match item.sig_desc with Tsig_attribute a -> doc_of_attributes ~floating:true [ a ] | _ -> None)
         sg.sig_items
   | Implementation str ->
       List.find_map
         (fun (item : Typedtree.structure_item) ->
-          match item.str_desc with Tstr_attribute a -> doc_of_attributes [ a ] | _ -> None)
+          match item.str_desc with Tstr_attribute a -> doc_of_attributes ~floating:true [ a ] | _ -> None)
         str.str_items
 
 (* The doc comment where [path] is defined: in a compilation unit's
    source, or for what the toplevel defined itself, on the phrase. *)
 let doc_at_definition env kind path =
   try
+    (* A module that's another name for a compilation unit, as Option is
+       for Stdlib__Option, has its docs at the top of that unit. *)
+    let path = if kind = `Module then Env.normalize_module_path None env path else path in
     match (path, kind) with
     | Path.Pdot (parent, name), _ -> (
         match components (Env.normalize_module_path None env parent) with
@@ -144,9 +151,7 @@ let doc_at_definition env kind path =
         | [] -> None)
     | Path.Pident id, `Value ->
         Option.bind (Hashtbl.find_opt Evaluator.attributes (Ident.name id)) doc_of_attributes
-    | _, `Module ->
-        let unit_name = List.hd (components (Env.normalize_module_path None env path)) in
-        Option.bind (unit_source unit_name) unit_doc
+    | _, `Module -> Option.bind (unit_source (List.hd (components path))) unit_doc
     | _ -> None
   with _ -> None
 
@@ -209,10 +214,23 @@ let lookup sym =
               decl.type_loc);
           (fun () ->
             let path, (md : Types.module_declaration) = Env.find_module_by_name lid env in
-            info "module"
-              (Printf.sprintf "module %s : %s" (Ident.name id) (print Printtyp.modtype md.md_type))
-              (doc md.md_attributes `Module path)
-              md.md_loc);
+            (* An alias, as the standard library's modules are, says what
+               it's another name for, and the docs are where that one is
+               defined: the alias's own only point there. *)
+            let signature, doc =
+              match md.md_type with
+              | Mty_alias target ->
+                  let target = print Printtyp.path target in
+                  ( (if target = sym || target = Ident.name id then "module " ^ sym
+                     else Printf.sprintf "module %s = %s" (Ident.name id) target),
+                    match doc_at_definition env `Module path with
+                    | Some _ as d -> d
+                    | None -> doc_of_attributes md.md_attributes )
+              | _ ->
+                  ( Printf.sprintf "module %s : %s" (Ident.name id) (print Printtyp.modtype md.md_type),
+                    doc md.md_attributes `Module path )
+            in
+            info "module" signature doc md.md_loc);
           (fun () ->
             let path, (mtd : Types.modtype_declaration) = Env.find_modtype_by_name lid env in
             info "module-type"

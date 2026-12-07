@@ -268,6 +268,12 @@ let () =
     (Option.bind (info "double") (Bencode.dict_get_str "doc") = None);
   check "lookup finds types" (Option.bind (info "option") (Bencode.dict_get_str "kind") = Some "type");
   check "lookup finds modules" (Option.bind (info "List") (Bencode.dict_get_str "kind") = Some "module");
+  let field name key = Option.bind (info name) (Bencode.dict_get_str key) in
+  check "a module's docs are the comment its file starts with"
+    (match field "List" "doc" with Some doc -> String.starts_with ~prefix:"List operations." doc | None -> false);
+  check "a standard library module goes by its name" (field "List" "sig" = Some "module List");
+  ignore (eval "module L = List");
+  check "an alias says what it's another name for" (field "L" "sig" = Some "module L = List");
   check "lookup finds constructors"
     (Option.bind (info "Some") (Bencode.dict_get_str "sig") = Some "Some : 'a -> 'a option");
   check "lookup finds nothing for an unknown name" (info "nope_nope" = None)
