@@ -1,0 +1,7 @@
+(executable
+ (name server_main)
+ (public_name neotop-server)
+ (modules server_main)
+ (modes byte)
+ (link_flags (-linkall))
+ (libraries neotop.server))

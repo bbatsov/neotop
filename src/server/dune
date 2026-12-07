@@ -1,0 +1,6 @@
+(library
+ (name neotop_server)
+ (public_name neotop.server)
+ (modes byte)
+ (libraries neotop.nrepl compiler-libs.toplevel findlib.top threads.posix
+  unix))
