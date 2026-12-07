@@ -76,3 +76,9 @@ dune test
 
 The tests start a real server and talk to it. [AGENTS.md](AGENTS.md) says
 where things are.
+
+## License
+
+Copyright © 2026 Bozhidar Batsov and contributors.
+
+Distributed under the MIT License. See [LICENSE](LICENSE).

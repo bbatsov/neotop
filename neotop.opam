@@ -5,6 +5,7 @@ description:
   "A toplevel for OCaml 5 with a proper line editor, a command line for scripts and coding agents, and an nREPL server for editors."
 maintainer: ["Bozhidar Batsov <bozhidar@batsov.dev>"]
 authors: ["Bozhidar Batsov <bozhidar@batsov.dev>"]
+license: "MIT"
 homepage: "https://github.com/bbatsov/neotop"
 bug-reports: "https://github.com/bbatsov/neotop/issues"
 depends: [

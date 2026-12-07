@@ -7,6 +7,8 @@
 (source
  (github bbatsov/neotop))
 
+(license MIT)
+
 (authors "Bozhidar Batsov <bozhidar@batsov.dev>")
 
 (maintainers "Bozhidar Batsov <bozhidar@batsov.dev>")

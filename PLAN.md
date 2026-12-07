@@ -51,8 +51,10 @@ neotop has to fit in that line-up:
   setup carries over. `-init` and `-noinit` mean what they mean for `ocaml`.
 - The common `ocaml` flags (`-I`, `-open`, `-ppx`, `-w`, `-safe-string`,
   ...) pass through.
-- In a dune project, `neotop` loads the project's libraries the way
-  `dune utop` does, through `dune ocaml top`.
+- In a dune project, `neotop --dune` loads the project's libraries the way
+  `dune utop` does, through `dune ocaml top`. It's never done unasked:
+  building can be slow and can fail, and `ocaml` doesn't do it.
+- `#quit` ends the toplevel, a server several clients share included.
 - neotop's own extras are directives too (`#doc`, `#type`), not a second
   command language. utop's `#typeof` is there as an alias.
 
@@ -351,7 +353,7 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   program while it runs.
 - The client's lexer, which says where a phrase ends, in plain mode too.
 - `skills/neotop/SKILL.md`, the workflow for coding agents, and CI on
-  Linux and macOS. Gotcha: the tests have only ever run on macOS so far.
+  Linux and macOS.
 - `--dune`, for the REPL and the server: the libraries of the dune project
   in the current directory, built and loaded, as `dune utop` does.
 - `#doc`, and doc comments from `.cmti` files, from `.cmt` files for units
@@ -377,17 +379,9 @@ a dune project's libraries after a build, an inspector for values.
 
 ## Open questions
 
-- Whether `neotop` should load a dune project by itself when it's started
-  in one. `--dune` is explicit for now, the way `dune utop` is a different
-  command from `utop`: building can be slow and can fail, and `ocaml`
-  doesn't do it.
-- The license. utop is BSD-3-Clause, ocaml-nrepl GPL-3.0, most of the OCaml
-  tooling ISC or MIT.
 - Whether there should be a way for an editor to join the REPL you just
   started. A private server has no port, on purpose. `neotop server` and
   `neotop -p PORT` in two terminals do it today.
-- What `#quit` should do on a server several clients share. Today it ends
-  the server, as it ends any toplevel.
 - Whether ocaml-nrepl and the nREPL mode in the utop fork carry on next to
   this. The server here supersedes both.
 - `need-input`: the server can't tell that code is blocked reading stdin,
