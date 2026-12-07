@@ -59,6 +59,14 @@ neotop eval --timeout 5 --format json 'expensive ()'
 
 `neotop --help` has the rest.
 
+## Coding agents
+
+Agents drive the commands like anyone else: a server keeps the toplevel's
+state between calls, `--format json` gives them something to parse, and
+`--timeout` keeps a loop from hanging them.
+[`skills/neotop/SKILL.md`](skills/neotop/SKILL.md) is a skill that teaches
+them the workflow.
+
 ## Development
 
 ```shell

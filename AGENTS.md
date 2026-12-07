@@ -27,6 +27,9 @@ add what you find, with the OCaml version you checked on.
   `test/test_editor.ml`: the lexer, the keys, the history, and the editor
   drawing on a terminal emulator of the tests' own.
 
+- `skills/neotop/SKILL.md`: how an agent uses neotop. A command or an
+  option that changes gets changed there too.
+
 ## Rules the code keeps to
 
 - Everything that touches `Toploop`, `Env` or the typer runs on the main

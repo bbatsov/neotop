@@ -350,6 +350,8 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   applied under the input, bracketed paste, and standard input for the
   program while it runs.
 - The client's lexer, which says where a phrase ends, in plain mode too.
+- `skills/neotop/SKILL.md`, the workflow for coding agents, and CI on
+  Linux and macOS. Gotcha: the tests have only ever run on macOS so far.
 - `--dune`, for the REPL and the server: the libraries of the dune project
   in the current directory, built and loaded, as `dune utop` does.
 - `#doc`, and doc comments from `.cmti` files, from `.cmt` files for units
@@ -367,8 +369,8 @@ Still to do:
 - `#type`, and the rest of the `ocaml/` ops.
 
 0.2: structured errors and outcomes on the wire, named sessions for the
-CLI, the SKILL.md, an Emacs client (neocaml has the REPL integration to
-build on), `neotop --connect`.
+CLI, an Emacs client (neocaml has the REPL integration to build on),
+attaching to a server on another host.
 
 Later: MCP, vi keys, a pty for the server, a process per session, reloading
 a dune project's libraries after a build, an inspector for values.
