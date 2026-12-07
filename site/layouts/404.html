@@ -1,0 +1,26 @@
+{{ define "title" }}Not found - neotop{{ end }}
+{{ define "main" }}
+{{ partial "topbar.html" dict }}
+
+<main class="not-found">
+  <figure class="wire-figure">
+    <div class="wire-bar"><span class="wire-title">neotop</span></div>
+    <pre class="term-body"><code><span class="prompt">#</span> open_in <span data-path>"/"</span>;;
+Exception: Sys_error "<span data-path-plain>/</span>: No such file or directory".</code></pre>
+  </figure>
+  <h1>There's nothing here</h1>
+  <p>The page you asked for doesn't exist. Everything about neotop is on the
+    front page, and in the <a href="{{ "docs/" | relURL }}">docs</a>.</p>
+  <ul class="plain">
+    <li><a href="{{ site.Home.RelPermalink }}">Go to the front page</a></li>
+    <li><a href="{{ "docs/" | relURL }}">Read the docs</a></li>
+    <li><a href="{{ site.Params.github }}/issues">Report a broken link</a></li>
+  </ul>
+</main>
+
+<script>
+  // Show the path that was asked for, as the file the toplevel couldn't open.
+  document.querySelector("[data-path]").textContent = JSON.stringify(location.pathname);
+  document.querySelector("[data-path-plain]").textContent = location.pathname;
+</script>
+{{ end }}

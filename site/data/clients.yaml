@@ -1,0 +1,19 @@
+# What talks to the toplevel, on the front page.
+intro: >-
+  neotop is two programs. `neotop-server` is the standard OCaml toplevel
+  with an [nREPL](https://nrepl.org) server around it, and `neotop` is a
+  client that never links the compiler. That's the split Clojure tooling
+  has had for years, and it means one toplevel can serve several clients
+  at once:
+
+items:
+  - name: The REPL
+    what: on a toplevel of its own when you run `neotop`, or on a shared one with `neotop -p PORT`
+  - name: The commands
+    what: "`neotop eval` and friends, for scripts, editors and coding agents"
+  - name: Any nREPL client
+    what: the server has the standard ops (`eval`, `load-file`, `interrupt`, `stdin`, `completions`, `lookup`), so a client written for another language gets a working OCaml REPL
+
+outro: >-
+  An Emacs client is planned. [The docs](docs/servers/#the-protocol) have
+  what the server answers to, for anyone who wants to write another.

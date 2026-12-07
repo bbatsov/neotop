@@ -1,0 +1,40 @@
+baseURL = "https://bbatsov.github.io/neotop/"
+locale = "en-US"
+title = "neotop - a modern toplevel for OCaml"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
+
+# A GitHub API or feed hiccup shouldn't fail the deploy (CI builds with
+# --panicOnWarning); the page does without a release, and data/news.yaml
+# covers the news.
+ignoreLogs = ["github-fetch", "news-feed"]
+
+[params]
+  description = "neotop is a toplevel for OCaml 5: the standard toplevel with a line editor that knows OCaml, a command line for scripts and coding agents, and an nREPL server for editors."
+  changelog = "https://github.com/bbatsov/neotop/blob/main/CHANGELOG.md"
+  github = "https://github.com/bbatsov/neotop"
+  repo = "bbatsov/neotop"
+  sourceRepo = "https://github.com/bbatsov/neotop/tree/main/site"
+  nrepl = "https://nrepl.org"
+  since = 2026
+  copyright = "Bozhidar Batsov and neotop contributors."
+  socialImage = "img/social.png"
+  # News: posts with this tag in the feed, merged with data/news.yaml.
+  newsFeed = "https://batsov.com/feed.xml"
+  newsTag = "neotop"
+  newsCount = 8
+  # The asciinema-player release the recordings play in (see
+  # layouts/_partials/player.html).
+  playerVersion = "3.17.0"
+
+[caches.getresource]
+  # the release and star count are fetched from GitHub; don't keep them forever
+  maxAge = "1h"
+
+[markup.highlight]
+  # Code in the docs is plain, in a window like the recordings'.
+  codeFences = false
+
+[markup.tableOfContents]
+  # Under a page's name in the docs' sidebar: its sections, not theirs.
+  startLevel = 2
+  endLevel = 2

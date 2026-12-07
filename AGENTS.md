@@ -29,6 +29,12 @@ add what you find, with the OCaml version you checked on.
 
 - `skills/neotop/SKILL.md`: how an agent uses neotop. A command or an
   option that changes gets changed there too.
+- `site`: the site, built with Hugo, with the docs in `site/content/docs`.
+  The README stays short and points there, so a feature gets documented
+  on the site. `site/casts` has a tape for each recording, and
+  `site/casts/record-all.sh` records them into `site/static/casts` and
+  makes the README's GIF in `doc/images`. Record again after changing what
+  a tape shows.
 
 ## Rules the code keeps to
 

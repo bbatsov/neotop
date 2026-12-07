@@ -1,0 +1,68 @@
+---
+title: Servers
+weight: 40
+description: A toplevel that stays up, a REPL on it, and the nREPL ops it answers to.
+---
+
+`neotop` by itself starts a toplevel that's private to the REPL. `neotop
+server` starts one that stays up, for the commands, a REPL or two, an
+editor and a coding agent to share:
+
+```shell
+$ neotop server
+nREPL server started on port 54455 on host 127.0.0.1 - nrepl://127.0.0.1:54455
+```
+
+It listens on `127.0.0.1` only, on a port the system picks unless
+`-p PORT` names one, and writes the port to `.nrepl-port` in the current
+directory, where nREPL clients look for it. The file goes away when the
+server stops. Ctrl-C stops the evaluation that's running, and stops the
+server when nothing is.
+
+The server takes the REPL's options: `--dune` loads the dune project's
+libraries, and `-I`, `-init` and `-noinit` mean what they mean for
+`ocaml`.
+
+Everyone on a server shares one toplevel, so a definition one client makes
+the others see. That includes `#quit;;`, which ends the server for
+everyone, as it ends any toplevel.
+
+A server evaluates whatever it's sent, and it trusts anyone who can reach
+its port, so anyone with a shell on the machine can run code as you. That's
+why the REPL's own toplevel has no port at all.
+
+## A REPL on a server
+
+`neotop -p PORT` opens a REPL on a server that's running, with the port
+from the server's banner or from `.nrepl-port`:
+
+```shell
+neotop -p "$(cat .nrepl-port)"
+```
+
+Ending that REPL leaves the server up.
+
+## The protocol
+
+The server speaks [nREPL](https://nrepl.org): bencode over a socket, a
+request with an `op` and an `id`, and responses that carry the `id` back
+until one has `done` in its `status`. It has the standard ops, as [the
+spec](https://spec.nrepl.org) describes them, so a client written for
+another language gets a working OCaml REPL:
+
+| Op | |
+|---|---|
+| `describe` | The ops, and the versions of neotop and OCaml |
+| `eval` | Evaluates the phrases in `code`. Each phrase gets a `value` with what the toplevel printed for it, output comes as `out` and `err` as it's printed, and a phrase that fails stops the rest with the status `eval-error` |
+| `load-file` | The same, for the contents of a file in `file`, with `file-path` as the name errors use |
+| `interrupt` | Stops the evaluation that's running |
+| `stdin` | Gives the running code input |
+| `completions` | What `prefix` completes to: each candidate with its `type` (the kind) and, when it has one, its OCaml type as `sig`. With `ocaml/directive`, the prefix is part of the string that directive takes |
+| `lookup` | For `sym`: its `kind`, its signature as `sig`, its `doc`, and the `file`, `line` and `column` it's defined on |
+| `clone`, `close`, `ls-sessions` | Sessions, which share one toplevel environment for now. `describe` says so |
+| `ocaml/type-of` | The type of the expression in `code`, without evaluating it |
+
+Ops of neotop's own go under an `ocaml/` prefix, the way cider-nrepl
+namespaces its own. More of them are planned, and
+[PLAN.md](https://github.com/bbatsov/neotop/blob/main/PLAN.md) has the
+list.

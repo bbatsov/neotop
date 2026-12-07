@@ -1,0 +1,39 @@
+- q: Where does it come from?
+  a: >-
+    From Clojure, of all places. I've spent years on
+    [nREPL](https://nrepl.org), [CIDER](https://cider.mx) and lately
+    [neorepl](https://nrepl.github.io/neorepl/), and I love OCaml, so I
+    wanted to do something fun (and hopefully useful) for the OCaml hackers
+    out there as well.
+
+- q: How is it different from utop?
+  a: >-
+    utop is a toplevel with a line editor built in. neotop puts the
+    toplevel behind a server, so one session is there for a REPL, for
+    commands in the shell and for editors at once, and it adds docs at the
+    prompt and a command line made for scripts and coding agents. utop has
+    years of polish that neotop doesn't have yet. [Coming from ocaml and
+    utop](docs/toplevels/) has the details.
+
+- q: Is it a different toplevel?
+  a: >-
+    No. Under the hood it's `compiler-libs.toplevel`, what `ocaml` and utop run:
+    the same parser, the same type checker, the same printer, the same
+    directives. Phrases end with `;;` and values print as they always did.
+
+- q: Why nREPL?
+  a: >-
+    It's a small, documented protocol with streamed output, interrupts and
+    standard input in it, and it has served Clojure's editors well for
+    well over a decade. OCaml's toplevel never had a protocol of its own, and
+    this one was right there. Nothing here needs Clojure or the JVM.
+
+- q: Which OCaml versions does it work with?
+  a: >-
+    OCaml 5.4, for now. The server is tied to the compiler's internals,
+    which change between releases, so each version has to be checked.
+
+- q: Does it work on Windows?
+  a: >-
+    Not yet. It's tested on Linux and macOS. The line editor is the part
+    that needs porting.

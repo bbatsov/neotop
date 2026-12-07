@@ -1,0 +1,5 @@
+# The news archive. Posts tagged neotop on (think) show up on their own
+# when the site is built (newsFeed and newsTag in hugo.toml); add a post
+# here, with its date, title and url, to keep it listed after it drops out
+# of the feed.
+[]

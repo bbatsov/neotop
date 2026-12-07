@@ -1,0 +1,75 @@
+# The feature sections. Each one plays a recording next to it: cast names
+# static/casts/NAME.cast, which casts/record-all.sh makes from
+# casts/NAME.tape, and poster is the second of it shown before it plays, or
+# end for its last frame. docs is where the docs have more, from the site's
+# root.
+- title: Completion that knows the types
+  cast: complete
+  poster: 2.5
+  caption: >-
+    TAB on `String.con`, with typing narrowing the menu, then the packages
+    findlib knows in `#require "..."` and the files in `#use "..."`.
+  blurb: >-
+    TAB completes values, constructors, record fields, types, modules and
+    directives, from what the toplevel has loaded right now, your own
+    definitions included. The candidates come in a menu with their types
+    next to them, and what you keep typing narrows it. In the string a
+    directive takes it completes what goes there: findlib packages for
+    `#require`, files for `#use` and `#load`.
+  docs: docs/repl/#completion
+
+- title: Docs without leaving the prompt
+  cast: docs
+  poster: end
+  caption: >-
+    `#doc` on a function and on a module from the standard library, then on
+    something defined a moment ago with a doc comment.
+  blurb: >-
+    `#doc` prints a name's signature and its doc comment, for values,
+    constructors, types, modules and module types. The comments come from
+    the `.cmti` files installed next to a library, so it works for the
+    standard library and for anything opam installed, and what you define
+    at the prompt with a `(** ... *)` comment has docs too.
+  docs: docs/repl/#docs
+
+- title: Ctrl-C that gets your prompt back
+  cast: control
+  poster: 9
+  caption: >-
+    Ctrl-C on a loop that never ends, a line typed for `read_line`, a type
+    error as the compiler words it, and C-r searching the history.
+  blurb: >-
+    Ctrl-C interrupts the evaluation that's running and leaves the toplevel
+    as it was, definitions and all. What you type while code runs goes to
+    its standard input. Errors and warnings are the compiler's own, with
+    the location underlined, and values print exactly as `ocaml` prints
+    them, since it's the same printer.
+  docs: docs/repl/#while-code-runs
+
+- title: Your dune project, loaded
+  cast: dune
+  poster: end
+  caption: >-
+    `neotop --dune` in a project with a `Coffee` library: its values, its
+    names in the completion menu, and its doc comments.
+  blurb: >-
+    `neotop --dune` builds the libraries of the dune project you're in and
+    loads them, the way `dune utop` does, and then they complete and have
+    docs like everything else. It only happens when you ask: a build can be
+    slow and can fail, and `ocaml` doesn't do it either.
+  docs: docs/repl/#dune-projects
+
+- title: A command line for scripts and agents
+  cast: cli
+  poster: end
+  caption: >-
+    A server started with `neotop server --dune`, and `eval`, `type`, `doc`
+    and `complete` against it from the shell, with JSON for those who would
+    rather parse than read, and an exit status that says how it went.
+  blurb: >-
+    `neotop server` starts a toplevel that stays up, and `neotop eval`,
+    `load`, `type`, `doc` and `complete` talk to it from the shell, so what
+    one command defines the next one sees. Every command takes `--format
+    json`, `--timeout` keeps a loop from hanging a script, and there's a
+    skill that teaches coding agents the workflow.
+  docs: docs/command-line/

@@ -1,0 +1,21 @@
+# The "and the rest" list, under the feature sections.
+- name: Phrases of several lines, edited as one, with the matching delimiter highlighted
+  docs: docs/repl/#keys
+- name: Emacs's keys, as in readline, with undo and a kill ring of one
+  docs: docs/repl/#keys
+- name: The type of the function you're applying, under the input
+  docs: docs/repl/#completion
+- name: History kept between sessions, with C-r to search it
+  docs: docs/repl/#history
+- name: Every directive of the standard toplevel, and `#require` through findlib
+  docs: docs/toplevels/
+- name: Your `.ocamlinit`, with `-init` and `-noinit` meaning what they mean for `ocaml`
+  docs: docs/toplevels/
+- name: The type of an expression without evaluating it
+  docs: docs/command-line/#looking-things-up
+- name: Plain lines in and plain text out when there's no terminal
+  docs: docs/repl/#without-a-terminal
+- name: A second REPL on a running server, with `neotop -p PORT`
+  docs: docs/servers/#a-repl-on-a-server
+- name: Standard nREPL ops, for editors and other clients
+  docs: docs/servers/#the-protocol

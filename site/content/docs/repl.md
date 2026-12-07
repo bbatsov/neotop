@@ -1,0 +1,145 @@
+---
+title: The REPL
+weight: 20
+description: The keys, completion, docs, what Ctrl-C does, dune projects and the history.
+---
+
+`neotop` starts a toplevel of its own and a REPL on it. Phrases end with
+`;;`, the way they do in `ocaml`: Enter sends a phrase once it has its
+terminator and starts a new line before that, so a definition can take as
+many lines as it needs and you edit it as one piece of text. Code gets
+highlighted as you type, along with the delimiter that pairs with the one
+at the cursor. Ctrl-D on an empty prompt exits, and so does `#quit;;`.
+
+{{< cast "overview" >}}
+
+The toplevel is private to the REPL. It doesn't listen on a port, and it
+ends when the REPL does. To share one with an editor or with the commands,
+see [Servers](../servers/).
+
+## Keys
+
+The keys are Emacs's, as in readline and in most shells.
+
+| Key | |
+|---|---|
+| Enter | Send the phrase when it ends with `;;`, and start a new line otherwise |
+| C-j, M-Enter | Start a new line anywhere, even after a `;;` |
+| TAB | Complete, or indent at the start of a line |
+| C-a, Home / C-e, End | To the start or the end of the line |
+| C-b, C-f, the arrows | Back and forward a character |
+| M-b, M-f | Back and forward a word |
+| M-< / M-> | To the start or the end of the input |
+| C-p, C-n, Up, Down | Up and down a line, and through the history from the first and last lines |
+| C-d, Delete | Delete the character at the cursor |
+| C-k / C-u | Kill to the end or to the start of the line |
+| C-w, M-Backspace / M-d | Kill the word before or after the cursor |
+| C-y | Yank what was killed last |
+| C-_ | Undo |
+| C-r | Search the history |
+| C-l | Clear the screen |
+| C-c | Drop what's typed, or interrupt the evaluation that's running |
+| C-d | Exit, on an empty prompt |
+
+What you paste goes in as it is, line breaks included, and nothing gets
+sent until you press Enter.
+
+## Completion
+
+TAB completes the name at the cursor: values, constructors, record fields,
+types, modules, module types and keywords, and directives after a `#`. The
+candidates come from the toplevel's environment as it is right now, so
+what you defined a moment ago and what `#require` just loaded are in
+there.
+
+{{< cast "complete" >}}
+
+With more than one candidate you get a menu, with each one's type or kind
+next to it. TAB and Shift-TAB, or the arrows, move through it, Enter takes
+the one that's selected, Escape or C-g puts back what you'd typed, and
+typing more narrows the menu.
+
+In the string a directive takes, TAB completes what goes there: the
+packages findlib knows for `#require`, several to a string with commas
+between them, and files for `#use`, `#mod_use`, `#load`, `#directory` and
+`#cd`.
+
+When you're typing the arguments of a function, its type shows up under
+the input after a short pause.
+
+## Docs
+
+`#doc` prints a name's signature and its doc comment:
+
+```
+# #doc List.fold_left;;
+val fold_left : ('acc -> 'a -> 'acc) -> 'acc -> 'a list -> 'acc
+
+[fold_left f init [b1; ...; bn]] is
+   [f (... (f (f init b1) b2) ...) bn].
+```
+
+{{< cast "docs" >}}
+
+It works for values, constructors, types, modules and module types. Doc
+comments aren't in the `.cmi` files the compiler reads, so neotop takes
+them from the `.cmti` and `.cmt` files installed next to them, which opam
+and dune both produce. What you define at the prompt with a `(** ... *)`
+comment has docs as well.
+
+`#show` and the standard toplevel's other directives are all there.
+`#help;;` lists them.
+
+## While code runs
+
+Ctrl-C interrupts the evaluation and gets you your prompt back. The
+toplevel stays as it was, so nothing you defined is lost.
+
+{{< cast "control" >}}
+
+What you type while code runs goes to the code's standard input, so
+`read_line ()` reads the line you type next. What the code prints shows up
+as it's printed, not when the phrase is done.
+
+## Dune projects
+
+In a dune project, `neotop --dune` builds the project's libraries and
+loads them before the first prompt, the way `dune utop` does. It asks dune
+what to load, through `dune ocaml top`, so the libraries' dependencies
+come along.
+
+{{< cast "dune" >}}
+
+It never happens by itself: a build can be slow and can fail, and `ocaml`
+doesn't do it either. A toplevel keeps the code it loaded, so after
+changing a library start `neotop --dune` again.
+
+## History
+
+The history is kept between sessions in `$XDG_STATE_HOME/neotop/history`,
+which is `~/.local/state/neotop/history` unless you've set it. A phrase of
+several lines is one entry. Up and Down go through it, and C-r searches
+it: type a part of what you're after, press C-r again for an older match,
+Escape or C-g to give up, and any other key to keep what it found.
+
+## Options
+
+`neotop` takes the options of `ocaml` that it knows: `-I DIR` adds a
+directory to the search path, `-init FILE` loads that file in place of the
+default init file and `-noinit` loads none. The default is the standard
+toplevel's: `.ocamlinit` in the current directory, then
+`$XDG_CONFIG_HOME/ocaml/init.ml`, then `~/.ocamlinit`.
+
+`NO_COLOR` in the environment turns the colors off.
+
+## Without a terminal
+
+With its input or its output somewhere other than a terminal, the REPL
+reads plain lines and prints plain text, with no escape sequences, so it
+works in a pipe:
+
+```shell
+echo 'List.length [1; 2; 3];;' | neotop
+```
+
+For scripts, [the commands](../command-line/) are usually a better fit.
