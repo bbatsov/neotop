@@ -1,0 +1,4 @@
+(library
+ (name neotop_nrepl)
+ (public_name neotop.nrepl)
+ (libraries unix))
