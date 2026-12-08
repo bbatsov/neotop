@@ -385,13 +385,15 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   in the current directory, built and loaded, as `dune utop` does.
 - `#reload` and `neotop reload`: the dune project's libraries again, after
   a change.
+- Settings in `~/.config/neotop/config`: a theme, and looks of one's own.
+  The client reads it, and only for the line editor.
 - `#doc`, and doc comments from `.cmti` files, from `.cmt` files for units
   without an interface, and from the phrase for what the toplevel defined.
 
 Still to do:
 
-- For the editor: settings and themes; C-x C-e;
-  output from other clients above the prompt.
+- For the editor: vi keys; C-x C-e; output from other clients above the
+  prompt.
 - `neotop ports`, `--max-output`.
 - The rest of the `ocaml/` ops.
 
@@ -399,7 +401,7 @@ Still to do:
 CLI, an Emacs client (neocaml has the REPL integration to build on),
 attaching to a server on another host.
 
-Later: MCP, vi keys, a pty for the server, a process per session, an
+Later: MCP, a pty for the server, a process per session, an
 inspector for values.
 
 ## Open questions

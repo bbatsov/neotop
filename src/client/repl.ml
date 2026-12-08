@@ -126,6 +126,7 @@ let forward_stdin client =
 let run client =
   let tty = Unix.isatty Unix.stdin in
   let editing = capable () in
+  if editing then Config.load ();
   if tty then banner client;
   (* Ctrl-C never ends the REPL. What it does depends on where it comes:
      see [read_plain] and [Evaluation.run]. The editor gets it as a key. *)

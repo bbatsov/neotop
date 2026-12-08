@@ -34,3 +34,6 @@
 - utop's `-require` and `#typeof`.
 - `#reload` and `neotop reload` build the dune project and load its
   libraries again, in the toplevel that's running.
+- A settings file, `~/.config/neotop/config`, with color themes
+  (`tokyo-night`, `zenburn`, `solarized-dark`, `solarized-light`) and a
+  look of your own for any kind of text.

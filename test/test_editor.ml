@@ -97,8 +97,35 @@ let () =
   check_string "highlighting" ~expected:"\027[35mlet\027[0m x = \027[36m1\027[0m" (Theme.highlight "let x = 1");
   check_string "a value's modules are colored as modules"
     ~expected:"\027[33mList\027[0m.map \027[33mA.B\027[0m.c r.f" (Theme.highlight "List.map A.B.c r.f");
+  (* Settings: a theme, and looks of one's own. *)
+  let truecolor = !Theme.truecolor in
+  let problems = ref [] in
+  let settings lines = Config.parse ~report:(fun line message -> problems := (line, message) :: !problems) lines in
+  Theme.truecolor := true;
+  settings [ "# mine"; ""; "theme = tokyo-night"; "color.number = bright-red bold" ];
+  check "settings that are fine say nothing" (!problems = []);
+  check_string "a theme has colors of its own, and a setting goes over it"
+    ~expected:"\027[38;2;187;154;247mlet\027[0m x = \027[1;91m1\027[0m" (Theme.highlight "let x = 1");
+  Theme.truecolor := false;
+  check_string "which become the nearest of 256 where that's all there is"
+    ~expected:"\027[38;5;141mlet\027[0m" (Theme.highlight "let");
+  check "grays go to the gray ramp" (Theme.nearest_256 (0x56, 0x5f, 0x89) = 60 && Theme.nearest_256 (128, 128, 128) = 244);
+  ignore (settings [ "theme = nope"; "color.keyword = #12"; "keys"; "colour.x = red"; "color.string = #00ff00 italic" ]);
+  check "what's wrong gets reported with its line, and the rest counts"
+    (List.rev_map fst !problems = [ 1; 2; 3; 4 ] && (problems := []; true)
+    && Theme.sgr Theme.String = "3;38;5;46");
+  ignore (settings [ "color.selected = red"; "color.error = #12_456" ]);
+  check "a color alone keeps what the style has besides" (Theme.sgr Theme.Selected = "7;31");
+  Theme.colors := false;
+  check "and without colors no setting counts" (Theme.sgr Theme.Selected = "7" && Theme.sgr Theme.Error = "4");
+  Theme.colors := true;
+  Theme.truecolor := truecolor;
+  Theme.theme := Theme.default;
+  Theme.overrides := [];
   Theme.colors := false;
   check_string "and none of it" ~expected:"let x = 1" (Theme.highlight "let x = 1");
+  check "without colors, what has to stand out still does"
+    (Theme.sgr Theme.Error = "4" && Theme.sgr Theme.Selected = "7" && Theme.sgr Theme.Faint = "");
   Theme.colors := colors
 
 (* Indentation: each sample, with its indentation taken away, comes back

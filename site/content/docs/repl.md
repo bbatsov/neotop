@@ -1,7 +1,7 @@
 ---
 title: The REPL
 weight: 20
-description: The keys, completion, docs, what Ctrl-C does, dune projects and the history.
+description: The keys, completion, docs, what Ctrl-C does, dune projects, the history and the settings.
 ---
 
 `neotop` starts a toplevel of its own and a REPL on it. Phrases end with
@@ -208,7 +208,60 @@ default init file and `-noinit` loads none. The default is the standard
 toplevel's: `.ocamlinit` in the current directory, then
 `$XDG_CONFIG_HOME/ocaml/init.ml`, then `~/.ocamlinit`.
 
-`NO_COLOR` in the environment turns the colors off.
+## Settings
+
+The settings live in `$XDG_CONFIG_HOME/neotop/config`, which is
+`~/.config/neotop/config` unless you've set it. There's a setting per
+line, and a line that starts with `#` is a comment:
+
+```
+theme = tokyo-night
+color.comment = #6b7089 italic
+```
+
+A line neotop can't make sense of gets reported when the REPL starts, and
+the other lines still count.
+
+### Themes
+
+`theme` is one of:
+
+| Theme | |
+|---|---|
+| `default` | The terminal's own 16 colors, so it follows the terminal's palette and works on any background |
+| `tokyo-night` | [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme) |
+| `zenburn` | [Zenburn](https://kippura.org/zenburnpage/) |
+| `solarized-dark`, `solarized-light` | [Solarized](https://ethanschoonover.com/solarized/) |
+
+The themes other than `default` use their own colors, which a terminal
+that says it has 24-bit color (`COLORTERM=truecolor`) gets as they are,
+and any other as the nearest of the 256 colors. A theme only colors the
+text. The background is your terminal's, so pick the one that matches it.
+
+### Colors of your own
+
+`color.NAME` changes how one kind of text looks, over the theme. The value
+is a color and any of `bold`, `faint`, `italic`, `underline` and
+`reverse`. With a color alone the text keeps what the theme gives it
+besides, as the prompt stays bold. A color is `#rrggbb`, or one of the terminal's by name:
+`black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, or
+one of those with `bright-` before it.
+
+| Name | |
+|---|---|
+| `keyword`, `string`, `comment`, `number` | What they say. Characters count as strings |
+| `constructor` | Constructors and module names |
+| `variable` | Labels and type variables |
+| `directive` | `#use` and the like |
+| `prompt` | The `#` |
+| `error` | The part of a phrase an error is in |
+| `hint` | The line under the input, and the types in the completion menu |
+| `active` | The parameter being filled in, in that line |
+| `selected` | The completion that's selected |
+| `matching` | The bracket that matches the one at the cursor |
+
+`NO_COLOR` in the environment turns the colors off, whatever the settings
+say.
 
 ## Without a terminal
 
