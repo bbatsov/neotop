@@ -24,6 +24,9 @@ let kinds code =
   List.map (fun (t : Lexer.token) -> (t.kind, String.sub code t.start (t.stop - t.start))) (Lexer.lex code).tokens
 
 let () =
+  check "a polymorphic variant's tag is one token" (kinds "`Circle 1." = Lexer.[ (Uident, "`Circle"); (Number, "1.") ])
+
+let () =
   check "a binding operator is one keyword"
     (kinds "let* x = y and+ z = w" |> List.filter (fun (k, _) -> k = Lexer.Keyword) |> List.map snd = [ "let*"; "and+" ])
 
@@ -83,6 +86,53 @@ let () =
   Theme.colors := false;
   check_string "and none of it" ~expected:"let x = 1" (Theme.highlight "let x = 1");
   Theme.colors := colors
+
+(* Indentation: each sample, with its indentation taken away, comes back
+   as it's written here. *)
+
+let () =
+  let strip code =
+    String.split_on_char '\n' code |> List.map String.trim |> String.concat "\n"
+  in
+  let stays name code = check_string ("indenting " ^ name) ~expected:code (Indent.phrase (strip code)) in
+  stays "a let" "let f x =\n  x + 1;;";
+  stays "a let in a let"
+    "let f x =\n  let y =\n    x + 1\n  in\n  let z = 2 in\n  y + z;;";
+  stays "definitions one after another" "let x = 1\nlet y =\n  2\nlet z = 3";
+  stays "let and and" "let rec f x =\n  g x\nand g x =\n  f x";
+  stays "a match"
+    "let f x =\n  match x with\n  | None -> 0\n  | Some y ->\n      let z = y in\n      z + 1";
+  stays "a function" "let area = function\n  | Circle r -> r\n  | Rect (w, h) ->\n      w *. h;;";
+  stays "a match in a match's arm"
+    "match a with\n| A ->\n    match b with\n    | B -> 1\n    | C -> 2";
+  stays "try" "try\n  f ()\nwith\n| Not_found -> 0\n| Exit -> 1";
+  stays "if" "let f x =\n  if x then\n    1\n  else if y then\n    2\n  else\n    3";
+  stays "if in a sequence" "let () =\n  if x then\n    f ();\n  g ();\n  h ()";
+  stays "a variant" "type shape =\n  | Circle of float\n  | Rect of float * float";
+  stays "a record" "type t = {\n  name : string;\n  age : int;\n}\nlet x = 1";
+  stays "a list" "let xs =\n  [ 1;\n    2;\n    3 ]";
+  stays "brackets that end a line" "let xs = [\n  1;\n  2;\n]";
+  stays "a module"
+    "module M = struct\n  type t = int\n  let x = 1\n  let f y =\n    y + x\nend\nlet z = M.x";
+  stays "a signature" "module type S = sig\n  type t\n  val f : t -> t\nend";
+  stays "begin and end" "let f x =\n  if x then begin\n    g ();\n    h ()\n  end;\n  k ()";
+  stays "loops" "let () =\n  for i = 1 to 10 do\n    print_int i\n  done;\n  while true do\n    ()\n  done";
+  stays "a fun in an application" "let () =\n  List.iter (fun x ->\n    print_int x)";
+  stays "a fun after an operator" "let f =\n  xs |> List.map (fun x ->\n    x + 1)";
+  stays "binding operators" "let f x =\n  let* y = x in\n  let+ z = y\n  and+ w = y in\n  z + w";
+  stays "let open and a local module" "let f x =\n  let open List in\n  let module M = Map in\n  x";
+  stays "a comment" "let f x =\n  (* about x *)\n  x";
+  stays "a comment between definitions" "let x =\n  1\n\n(* about y *)\nlet y = 2";
+  stays "a terminator on its own line" "let f x =\n  x\n;;";
+  check_string "a string's lines are left alone" ~expected:"let s =\n  \"a\n      b\""
+    (Indent.phrase "let s =\n\"a\n      b\"");
+  check_string "and a comment's" ~expected:"(* a\n     b *)\nlet x = 1" (Indent.phrase "(* a\n     b *)\n  let x = 1");
+  let at code = Indent.line (Lexer.lex code) (String.length code) in
+  check "a new line after = goes in" (at "let f x =\n" = 2);
+  check "after an arm's arrow further" (at "match x with\n| A ->\n" = 4);
+  check "and after with at the arms" (at "let f x =\n  match x with\n" = 2);
+  check "after a whole definition it's at the margin" (at "let x = 1 in\n" = 0);
+  check "inside brackets it lines up with what's in them" (at "foo (bar,\n" = 5)
 
 (* Keys *)
 
@@ -210,11 +260,27 @@ let drawn ?(columns = 40) ?(hint = false) ?final editor =
 let () =
   let e = editor () in
   check "Enter before the terminator starts a line" (feed e "let f x =\r" = List.init 10 (fun _ -> Editor.Continue));
-  check "Enter after it sends the phrase" (List.mem (Editor.Submit "let f x =\nx;;") (feed e "x;;\r"));
+  check "Enter after it sends the phrase" (List.mem (Editor.Submit "let f x =\n  x;;") (feed e "x;;\r"));
   check_string "Enter on nothing does nothing" ~expected:"" (typed "\r");
-  check_string "a new line keeps the indentation" ~expected:"  let x = 1 in\n  x" (typed "  let x = 1 in\rx");
+  check_string "a new line starts where the code puts it" ~expected:"let f x =\n  match x with\n  | A ->\n      1"
+    (typed "let f x =\rmatch x with\r| A ->\r1");
+  check_string "a word that closes something moves its line back" ~expected:"let f x =\n  let y =\n    1\n  in"
+    (typed "let f x =\rlet y =\r1\rin");
+  check_string "and one that only starts like it moves it forth again"
+    ~expected:"let f x =\n  let y =\n    1\n    int_of_string" (typed "let f x =\rlet y =\r1\rint_of_string");
+  check_string "a bar goes under the match" ~expected:"let f = function\n  | A -> 1\n  | B" (typed "let f = function\r| A -> 1\r| B");
+  check_string "a definition after another starts where that one did"
+    ~expected:"module M = struct\n  let x = 1\n  let y = 2\n  type t" (typed "module M = struct\rlet x = 1\rlet y = 2\rtype t");
+  check_string "end goes under what it ends" ~expected:"module M = struct\n  let x = 1\nend" (typed "module M = struct\rlet x = 1\rend");
+  check_string "a line broken in two has both parts in place" ~expected:"let f x =\n  x"
+    (typed "let f x =x\027[D\n");
+  check_string "M-q indents the phrase again" ~expected:"let f x =\n  if x then\n    1\n  else\n    2"
+    (typed "\027[200~let f x =\nif x then\n1\nelse\n2\027[201~\027q");
   check_string "C-j starts a line even after a terminator" ~expected:"1;;\n" (typed "1;;\n");
-  check_string "TAB indents at the start of a line" ~expected:"a\n  b" (typed "a\r\tb");
+  check_string "TAB at the start of a line indents it further" ~expected:"a\n  b" (typed "a\r\tb");
+  check_string "and to where it belongs when it's short of that" ~expected:"let x =\n  1"
+    (typed "\027[200~let x =\n1\027[201~\027[D\t");
+  check_string "Shift-TAB takes a step back" ~expected:"let x =\n1" (typed "let x =\r\027[Z1");
   check_string "a paste doesn't send anything" ~expected:"1;;\n2;;\n" (typed "\027[200~1;;\r\n2;;\r\027[201~");
   check "C-d on nothing ends the input" (feed (editor ()) "\x04" = [ Editor.End_of_input ]);
   check_string "and deletes otherwise" ~expected:"b" (typed "ab\x01\x04");
@@ -261,8 +327,8 @@ let () =
     drawn ?columns ?hint ?final editor
   in
   check "the prompt and the text" (draw "let x = 1" = ([ "# let x = 1" ], (0, 11)));
-  check "more lines" (draw "let x =\r1" = ([ "# let x ="; "  1" ], (1, 3)));
-  check "the cursor where it was left" (draw "let x =\r1\027[A" = ([ "# let x ="; "  1" ], (0, 3)));
+  check "more lines" (draw "let x =\r1" = ([ "# let x ="; "    1" ], (1, 5)));
+  check "the cursor where it was left" (draw "let x =\r1\027[A" = ([ "# let x ="; "    1" ], (0, 5)));
   check "a long line wraps" (draw ~columns:10 "abcdefghijkl" = ([ "# abcdefgh"; "ijkl" ], (1, 4)));
   check "one that just fits puts the cursor on the next row"
     (draw ~columns:10 "abcdefgh" = ([ "# abcdefgh" ], (1, 0)));

@@ -144,6 +144,9 @@ let lex s =
           else if (c = '~' || c = '?') && has (i + 1) is_lower then
             let stop = while_ is_ident (i + 1) in
             ((if at stop ':' && not (at (stop + 1) ':') then stop + 1 else stop), Label)
+          else if c = '`' && has (i + 1) (fun c -> is_lower c || is_upper c) then
+            (* A polymorphic variant's tag. *)
+            (while_ is_ident (i + 1), Uident)
           else if is_operator c then (while_ is_operator i, Operator)
           else (i + char_length s i, Operator)
         in

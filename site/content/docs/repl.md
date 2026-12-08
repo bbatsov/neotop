@@ -26,6 +26,8 @@ The keys are Emacs's, as in readline and in most shells.
 | Enter | Send the phrase when it ends with `;;`, and start a new line otherwise |
 | C-j, M-Enter | Start a new line anywhere, even after a `;;` |
 | TAB | Complete, or indent at the start of a line |
+| Shift-TAB | Take a step of indentation back, at the start of a line |
+| M-q | Indent the whole phrase again |
 | C-a, Home / C-e, End | To the start or the end of the line |
 | C-b, C-f, the arrows | Back and forward a character |
 | M-b, M-f | Back and forward a word |
@@ -43,6 +45,28 @@ The keys are Emacs's, as in readline and in most shells.
 
 What you paste goes in as it is, line breaks included, and nothing gets
 sent until you press Enter.
+
+## Indentation
+
+A new line starts where the code before it says it should: further in
+after a `=`, a `->`, a `then` or an open bracket, and under the `match`
+for its arms. When you type a word that closes something, like `in`,
+`end`, `else`, `with` or a `|`, its line moves back to where that belongs,
+and the same goes for a `let` or a `type` that starts the next definition.
+
+```
+# let rec fib n =
+    if n < 2 then
+      n
+    else
+      fib (n - 1) + fib (n - 2);;
+```
+
+It goes by the tokens and doesn't parse the code, so it gets the common
+shapes right and some others wrong. TAB at the start of a line indents it
+a step further and Shift-TAB a step back, when you know better. M-q
+indents the whole phrase again, which helps after pasting code or moving
+it around. The lines of a string or a comment are never touched.
 
 ## Completion
 

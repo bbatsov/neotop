@@ -28,6 +28,8 @@ type t = {
   mutable cursor : int;
   mutable undo : (string * int) list;
   mutable typing : bool;  (* the last key inserted a character *)
+  mutable electric : (int * int) option;
+      (* the line a typed word just moved, and where it started before *)
   mutable kill : string;
   mutable menu : menu option;
   mutable search : search option;
@@ -45,6 +47,7 @@ type result = Phrase of string | Interrupted | Eof
 let create ?(complete = fun ?directive:_ _ -> []) ?(hint = fun _ -> None) history =
   {
     history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
+    electric = None;
     kill = ""; menu = None; search = None; hint = ""; hint_name = None;
     hints = Hashtbl.create 16; entry = -1; draft = ""; drawn_row = 0;
   }
@@ -143,11 +146,64 @@ let kill t from upto =
     t.kill <- String.sub t.text from (upto - from);
     delete t from upto)
 
-(* A new line starts under the first character of the one before. *)
+(* Indentation *)
+
+let indentation t start =
+  let rec spaces i = if i < length t && t.text.[i] = ' ' then spaces (i + 1) else i in
+  spaces start - start
+
+(* Starts a line with so many spaces. The cursor stays on the character
+   it was on, or goes to the first one when it was before it. *)
+let indent_line t start n =
+  let have = indentation t start in
+  if have <> n then
+    let cursor = if t.cursor >= start + have then t.cursor + n - have else start + n in
+    set t
+      (String.sub t.text 0 start ^ String.make n ' '
+      ^ String.sub t.text (start + have) (length t - start - have))
+      cursor
+  else if t.cursor < start + n then t.cursor <- start + n
+
+(* A new line starts where the code before it says it should. *)
 let newline t =
+  insert t "\n";
+  indent_line t t.cursor (Indent.line t.lexed t.cursor)
+
+(* The words that close something or start a definition, and so may
+   belong further left than where their line was started: typing one
+   moves its line there. A longer word that only starts like one, as int
+   does, moves it back. *)
+let closing =
+  [
+    "end"; "done"; "in"; "and"; "with"; "then"; "else"; "|"; ")"; "]"; "}"; ";;"; "let"; "type"; "module";
+    "exception"; "external"; "val"; "open"; "include"; "class";
+  ]
+
+let electric t was =
   let start = line_start t t.cursor in
-  let rec indent i = if i < t.cursor && t.text.[i] = ' ' then indent (i + 1) else i in
-  insert t ("\n" ^ String.sub t.text start (indent start - start))
+  let typed = String.trim (String.sub t.text start (t.cursor - start)) in
+  if List.mem typed closing then (
+    t.electric <- (match was with Some (line, _) when line = start -> was | _ -> Some (start, indentation t start));
+    indent_line t start (Indent.line t.lexed start))
+  else
+    match was with
+    | Some (line, before)
+      when line = start
+           && String.for_all is_word typed
+           && List.exists (fun word -> String.starts_with ~prefix:word typed) closing ->
+        indent_line t start before
+    | _ -> ()
+
+(* Every line of the phrase, indented again. *)
+let reindent t =
+  let start = line_start t t.cursor in
+  let number = List.length (String.split_on_char '\n' (String.sub t.text 0 start)) - 1 in
+  let offset = max 0 (t.cursor - start - indentation t start) in
+  remember t;
+  set t (Indent.phrase t.text) 0;
+  let rec nth start n = if n = 0 then start else nth (line_end t start + 1) (n - 1) in
+  let start = nth 0 number in
+  t.cursor <- min (line_end t start) (start + indentation t start + offset)
 
 let vertical t delta =
   let start = line_start t t.cursor in
@@ -231,14 +287,16 @@ let select t menu delta =
 (* Keys *)
 
 let normal t (key : Keys.t) =
-  let typing = t.typing in
+  let typing = t.typing and was = t.electric in
   t.typing <- false;
+  t.electric <- None;
   match key with
   | Char c ->
       (* A run of typing is undone as one. *)
       if not typing then remember t;
       t.typing <- true;
       replace t t.cursor t.cursor c;
+      electric t was;
       Continue
   | Paste s ->
       (* Terminals send a pasted line break as a carriage return. *)
@@ -258,10 +316,21 @@ let normal t (key : Keys.t) =
   | Ctrl 'j' | Meta_enter -> newline t; Continue
   | Tab ->
       let start = line_start t t.cursor in
-      (* With nothing before it to complete, it indents. *)
-      if String.trim (String.sub t.text start (t.cursor - start)) = "" then insert t "  "
+      (* With nothing before it to complete, it indents: to where the line
+         belongs, and from there a step further each time. *)
+      if String.trim (String.sub t.text start (t.cursor - start)) = "" then (
+        let have = indentation t start and want = Indent.line t.lexed start in
+        remember t;
+        indent_line t start (if have < want then want else have + 2))
       else offer t ~tab:true;
       Continue
+  | Backtab ->
+      let start = line_start t t.cursor in
+      if String.trim (String.sub t.text start (t.cursor - start)) = "" then (
+        remember t;
+        indent_line t start (max 0 (indentation t start - 2)));
+      Continue
+  | Meta 'q' -> reindent t; Continue
   | Backspace -> delete t (previous t t.cursor) t.cursor; Continue
   | Ctrl 'd' when t.text = "" -> End_of_input
   | Delete | Ctrl 'd' -> delete t t.cursor (next t t.cursor); Continue

@@ -1,6 +1,8 @@
 # The "and the rest" list, under the feature sections.
 - name: Phrases of several lines, edited as one, with the matching delimiter highlighted
   docs: docs/repl/#keys
+- name: Lines indented for you as you type, and a whole phrase again with M-q
+  docs: docs/repl/#indentation
 - name: Emacs's keys, as in readline, with undo and a kill ring of one
   docs: docs/repl/#keys
 - name: The type of the function you're applying, under the input

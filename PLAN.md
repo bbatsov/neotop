@@ -356,7 +356,13 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   search it, a completion menu with types, the type of the function being
   applied under the input, bracketed paste, and standard input for the
   program while it runs.
-- The client's lexer, which says where a phrase ends, in plain mode too.
+- The client's lexer, which says where a phrase ends, in plain mode too,
+  checked against the compiler's over the standard library's sources.
+- Indentation from the tokens: a stack of what's open (a let, a match, a
+  bracket) says where a line starts. It doesn't parse, so it can't tell
+  where an expression ends: a line after `let x = 1` starts further in,
+  and moves back when a `let` gets typed on it. ocp-indent would do better
+  and would be the client's first dependency.
 - `skills/neotop/SKILL.md`, the workflow for coding agents, and CI on
   Linux and macOS.
 - `--dune`, for the REPL and the server: the libraries of the dune project

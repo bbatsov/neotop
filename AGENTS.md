@@ -20,6 +20,9 @@ add what you find, with the OCaml version you checked on.
     drawing. `keys.ml` decodes what the terminal sends, `terminal.ml` is
     the only module that touches the real terminal, `history.ml` keeps the
     history and `theme.ml` has the styles.
+  - `indent.ml` says where a line should start, from the tokens before
+    it. `test/test_editor.ml` has samples that have to come back as they
+    are after their indentation is taken away.
   - `lexer.ml` tells where a phrase ends and classifies tokens, for the
     editor and for plain mode. It doesn't parse, on purpose.
 - `bin`: the two executables, a line each.

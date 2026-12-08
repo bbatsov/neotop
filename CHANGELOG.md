@@ -15,3 +15,6 @@
 - `#doc` prints the signature and the doc comment of a name.
 - TAB in the string a directive takes completes to findlib packages for
   `#require`, and to files for `#use`, `#load`, `#directory` and the like.
+- The REPL indents new lines by what the code before them opens, moves a
+  line back when a word like `in`, `end` or `|` starts it, and M-q indents
+  the whole phrase again.
