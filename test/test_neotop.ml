@@ -239,6 +239,15 @@ let () =
     | _ -> []
   in
   check "a package's description is its first line" (details "neotop-fa" = [ "A fake package." ]);
+  check "a function's labels complete"
+    (match
+       Bencode.dict_get "completions"
+         (Client.ask client "completions"
+            [ ("prefix", Bencode.Str "i"); ("ocaml/labels-of", Bencode.Str "ListLabels.fold_left") ])
+     with
+    | Some (Bencode.List [ Bencode.Dict c ]) ->
+        Bencode.dict_get_str "candidate" c = Some "init" && Bencode.dict_get_str "type" c = Some "label"
+    | _ -> false);
   check "#require completes to packages" (List.mem ("str", "package") (arguments "require" "st"));
   let dir = Filename.temp_dir "neotop" "files" in
   Unix.mkdir (Filename.concat dir "sub") 0o700;
@@ -277,6 +286,42 @@ let () =
   check "and forgets it when the value is defined again"
     (Option.bind (info "double") (Bencode.dict_get_str "doc") = None);
   check "lookup finds types" (Option.bind (info "option") (Bencode.dict_get_str "kind") = Some "type");
+  let eldoc ?label sym given =
+    let r =
+      Client.ask client "ocaml/eldoc"
+        ([ ("sym", Bencode.Str sym); ("given", Bencode.List (List.map (fun l -> Bencode.Str l) given)) ]
+        @ Option.fold ~none:[] ~some:(fun l -> [ ("label", Bencode.Str l) ]) label)
+    in
+    let params =
+      match Bencode.dict_get "params" r with
+      | Some (Bencode.List l) ->
+          List.filter_map
+            (function
+              | Bencode.Dict p ->
+                  Some
+                    ((match Bencode.dict_get_str "label" p with
+                     | Some l -> (if Bencode.dict_get "optional" p = None then "~" else "?") ^ l ^ ":"
+                     | None -> "")
+                    ^ Option.get (Bencode.dict_get_str "type" p))
+              | _ -> None)
+            l
+      | _ -> []
+    in
+    (params, Bencode.dict_get_str "return" r, match Bencode.dict_get "active" r with Some (Bencode.Int i) -> i | _ -> -1)
+  in
+  check "eldoc has a function's parameters, and the next one"
+    (eldoc "List.fold_left" [ "" ] = ([ "('acc -> 'a -> 'acc)"; "'acc"; "'a list" ], Some "'acc", 1));
+  check "labels and optional parameters"
+    (eldoc "ListLabels.fold_left" [ "" ] = ([ "~f:('acc -> 'a -> 'acc)"; "~init:'acc"; "'a list" ], Some "'acc", -1)
+    && eldoc "ListLabels.fold_left" [] ~label:"init" = ([ "~f:('acc -> 'a -> 'acc)"; "~init:'acc"; "'a list" ], Some "'acc", 1)
+    && eldoc "Hashtbl.create" [] = ([ "?random:bool"; "int" ], Some "('a, 'b) Hashtbl.t", 1));
+  check "a label that's given is out of the way"
+    (let _, _, active = eldoc "ListLabels.map" [ "f" ] in active = 1);
+  check "an alias is spelled out in the parameter, where the type has it"
+    (ignore (eval "let pick : ([> `A ] as 'a) list -> 'a = List.hd");
+     eldoc "pick" [] = ([ "([> `A ] as 'a) list" ], Some "'a", 0));
+  check "eldoc has nothing for what's no function"
+    (Client.has_status "no-eldoc" (Client.ask client "ocaml/eldoc" [ ("sym", Bencode.Str "max_int") ]));
   check "lookup finds modules" (Option.bind (info "List") (Bencode.dict_get_str "kind") = Some "module");
   let field name key = Option.bind (info name) (Bencode.dict_get_str key) in
   check "a module's docs are the comment its file starts with"

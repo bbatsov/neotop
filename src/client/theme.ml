@@ -14,6 +14,7 @@ type style =
   | Selected
   | Matching
   | Error
+  | Active
 
 (* https://no-color.org *)
 let colors = ref (Option.value ~default:"" (Sys.getenv_opt "NO_COLOR") = "")
@@ -23,6 +24,7 @@ let sgr style =
   | Selected -> "7"
   | Matching -> "1;4"
   | Error -> if !colors then "4;31" else "4"
+  | Active -> "1"
   | _ when not !colors -> ""
   | Plain -> ""
   | Keyword -> "35"

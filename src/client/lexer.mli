@@ -37,6 +37,14 @@ val argument_at : t -> int -> (int * string * string) option
 (** For an offset in the string a directive takes: where the part to
     complete starts, the directive's name and that part. *)
 
+type call = { head : string; given : string list; label : string option }
+(** A function being applied: its name, the arguments before the one at the
+    cursor, as the label of each or an empty string for one without, and
+    the label of the one at the cursor when it has one. *)
+
+val call_at : t -> int -> call option
+(** The application around that offset. *)
+
 val head_at : t -> int -> string option
 (** The name of the function being applied around that offset. *)
 

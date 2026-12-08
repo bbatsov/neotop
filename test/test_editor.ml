@@ -69,7 +69,21 @@ let () =
   check "after a pipe" (head "x |> List.iter print_" = Some "List.iter");
   check "the phrase before doesn't count" (head "f x;; 1 + " = None);
   check "no function, no head" (head "1 + " = None);
-  check "nor in a string" (head "f \"x" = None)
+  check "nor in a string" (head "f \"x" = None);
+  let call code =
+    Option.map (fun (c : Lexer.call) -> (c.head, c.given, c.label)) (Lexer.call_at (Lexer.lex code) (String.length code))
+  in
+  check "no arguments yet" (call "f " = Some ("f", [], None));
+  check "the arguments before the cursor" (call "f a (b c) " = Some ("f", [ ""; "" ], None));
+  check "but not the one being typed" (call "f a b" = Some ("f", [ "" ], None));
+  check "arguments with labels" (call "f ~x:1 ~y a " = Some ("f", [ "x"; "y"; "" ], None));
+  check "a label being given its value" (call "f a ~x:" = Some ("f", [ "" ], Some "x"));
+  check "and while that's typed" (call "f a ~x:fo" = Some ("f", [ "" ], Some "x"));
+  check "inside an argument in brackets" (call "f a (g 1 + " = Some ("f", [ "" ], None));
+  check "which may have a label" (call "f a ~x:(fun y -> y + " = Some ("f", [ "" ], Some "x"));
+  check "the cursor inside an argument is still in that one"
+    (Option.map (fun (c : Lexer.call) -> c.given) (Lexer.call_at (Lexer.lex "f abc def") 4) = Some []);
+  check "an optional argument" (call "f ?x:None a " = Some ("f", [ "x"; "" ], None))
 
 let () =
   let matching code = Lexer.matching (Lexer.lex code) in
@@ -235,12 +249,20 @@ end
 (* The editor *)
 
 let editor ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "List.iter" ]) () =
-  let complete ?directive prefix =
-    (if directive = Some "require" then [ "str"; "stdlib-shims" ] else names)
+  let complete ?directive ?labels_of prefix =
+    (if directive = Some "require" then [ "str"; "stdlib-shims" ]
+     else if labels_of = Some "ListLabels.map" then [ "f" ]
+     else if labels_of <> None then []
+     else names)
     |> List.filter (String.starts_with ~prefix)
     |> List.map (fun name -> { Editor.name; detail = "a type" })
   in
-  let hint name = if name = "List.map" then Some "val map : ('a -> 'b) -> 'a list -> 'b list" else None in
+  (* The parameter after the ones given stands out. *)
+  let hint (call : Lexer.call) : Editor.hint =
+    if call.head = "List.map" then
+      [ ("List.map : ", false); ("('a -> 'b)", call.given = []); (" -> ", false); ("'a list", List.length call.given = 1); (" -> 'b list", false) ]
+    else []
+  in
   Editor.create ~complete ~hint { History.entries = history; file = None }
 
 let feed editor s = List.map (Editor.feed editor) (keys s)
@@ -312,6 +334,9 @@ let () =
   check_string "typing goes on" ~expected:"List.map2 f" (typed "List.ma\t\t\t f");
   check_string "and narrows what's on offer" ~expected:"List.mapi" (typed "List.\tmapi\t");
   check "the escapes of a character" (kinds "'\\n' '\\'' '\\x41' x" = Lexer.[ (Char, "'\\n'"); (Char, "'\\''"); (Char, "'\\x41'"); (Lident, "x") ]);
+  check_string "after a tilde, the labels of the function being applied" ~expected:"ListLabels.map ~f"
+    (typed "ListLabels.map ~\t");
+  check_string "and no values" ~expected:"List.map ~Li" (typed "List.map ~Li\t");
   check_string "a directive's string gets what the directive takes" ~expected:"#require \"str" (typed "#require \"st\t\t");
   check_string "nothing to complete, nothing happens" ~expected:"Lisp.x" (typed "Lisp.x\t")
 
@@ -344,7 +369,7 @@ let () =
      ignore (feed editor "x\t");
      match List.rev (fst (drawn editor)) with last :: _ -> last = " and 7 more" | [] -> false);
   check "and so does the hint"
-    (draw ~hint:true "List.map f " = ([ "# List.map f"; "val map : ('a -> 'b) -> 'a list -> 'b l" ], (0, 13)));
+    (draw ~hint:true "List.map f " = ([ "# List.map f"; "List.map : ('a -> 'b) -> 'a list -> 'b" ], (0, 13)));
   check "neither is left behind"
     (draw ~hint:true ~final:true "List.map f " = ([ "# List.map f" ], (1, 0)));
   check "what's taller than the terminal shows the cursor's part"

@@ -23,3 +23,8 @@
 - The REPL draws the input again when the window changes size, and only
   writes the rows that changed on a key.
 - A line after one that was indented by hand starts under it.
+- The line under the input shows what the function being applied takes,
+  with the parameter for the argument at the cursor in bold, through a new
+  `ocaml/eldoc` op.
+- TAB after a `~` or a `?` completes the labels of the function being
+  applied.

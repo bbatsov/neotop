@@ -90,8 +90,20 @@ packages findlib knows for `#require`, several to a string with commas
 between them, and files for `#use`, `#mod_use`, `#load`, `#directory` and
 `#cd`.
 
-When you're typing the arguments of a function, its type shows up under
-the input after a short pause.
+After a `~` or a `?`, TAB completes the labels of the function you're
+applying, with the type each one takes.
+
+When you're typing the arguments of a function, what it takes shows up
+under the input after a short pause, with the parameter the argument at
+the cursor goes into in bold. It knows which arguments you've given by
+their labels, so it keeps up when you give them in another order:
+
+```
+# ListLabels.fold_left ~init:0 ~f:(fun acc x -> acc + x) 
+ListLabels.fold_left : ~f:('acc -> 'a -> 'acc) -> ~init:'acc -> 'a list -> 'acc
+```
+
+Here `'a list` is the one in bold.
 
 ## Docs
 

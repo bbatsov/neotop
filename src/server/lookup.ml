@@ -239,6 +239,68 @@ let lookup sym =
               mtd.mtd_loc);
         ]
 
+(* What a function takes, for a client to show while its arguments get
+   typed: each parameter with its label, and the one the next argument
+   goes into, given the ones that are there already. [given] has the
+   label of each of those, or nothing for one without, and [label] is the
+   label of the one being typed, when it has one. *)
+let eldoc ~given ~label sym =
+  let env = !Toploop.toplevel_env in
+  match Env.find_value_by_name (Parse.longident (Lexing.from_string sym)) env with
+  | exception _ -> None
+  | _, vd ->
+      let rec split ty =
+        match Types.get_desc (Ctype.expand_head env ty) with
+        | Tarrow (l, arg, rest, _) ->
+            let params, result = split rest in
+            ((l, arg) :: params, result)
+        | _ -> ([], ty)
+      in
+      let params, result = split vd.val_type in
+      if params = [] then None
+      else
+        let name = function Asttypes.Nolabel -> "" | Labelled l | Optional l -> l in
+        (* An optional parameter's type is an option: what it's given is
+           what's inside. *)
+        let shown (l, ty) =
+          match l with Asttypes.Optional _ -> (try Typecore.extract_option_type env ty with _ -> ty) | _ -> ty
+        in
+        let types = List.map shown params in
+        let texts =
+          Printtyp.wrap_printing_env ~error:false env @@ fun () ->
+          (* The result comes last, as it does in the type: an alias is
+             spelled out where it's first printed. *)
+          Out_type.prepare_for_printing (types @ [ result ]);
+          let text ty =
+            let s = Format.asprintf "%a" (Format_doc.compat Out_type.prepared_type_expr) ty in
+            String.concat " " (List.filter (( <> ) "") (List.map String.trim (String.split_on_char '\n' s)))
+          in
+          let types = List.map text types in
+          text result :: types
+        in
+        let is_arrow ty = match Types.get_desc ty with Tarrow _ -> true | _ -> false in
+        (* Which parameters the arguments so far went into. *)
+        let taken = Array.make (List.length params) false in
+        let labels = Array.of_list (List.map (fun (l, _) -> name l) params) in
+        let find l =
+          let rec go i = if i >= Array.length labels then None else if labels.(i) = l && not taken.(i) then Some i else go (i + 1) in
+          go 0
+        in
+        List.iter (fun l -> Option.iter (fun i -> taken.(i) <- true) (find l)) given;
+        let active = find (Option.value ~default:"" label) in
+        let dicts =
+          List.map2
+            (fun ((l, _), ty) text ->
+              Bencode.Dict
+                ([ ("type", Bencode.Str (if is_arrow ty then "(" ^ text ^ ")" else text)) ]
+                @ (match l with Asttypes.Nolabel -> [] | _ -> [ ("label", Bencode.Str (name l)) ])
+                @ match l with Asttypes.Optional _ -> [ ("optional", Bencode.Int 1) ] | _ -> []))
+            (List.combine params types) (List.tl texts)
+        in
+        Some
+          ([ ("name", Bencode.Str sym); ("params", Bencode.List dicts); ("return", Bencode.Str (List.hd texts)) ]
+          @ match active with Some i -> [ ("active", Bencode.Int i) ] | None -> [])
+
 (* #doc, a directive of our own: what [lookup] knows, for someone at the
    toplevel. *)
 let add_directive () =

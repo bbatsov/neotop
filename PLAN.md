@@ -215,8 +215,11 @@ namespaces its own:
   server sees them.
 - `ocaml/type-of`: the type of an expression in the current environment,
   without evaluating it.
-- `ocaml/eldoc`: the signature of the function being applied at point,
-  which is what the editor's status line shows.
+- `ocaml/eldoc`: what a function takes, parameter by parameter, and which
+  one the next argument goes into, given the labels of the arguments that
+  are there. The client still finds the function and its arguments from
+  the tokens, since code that's half typed doesn't parse. `completions`
+  takes an `ocaml/labels-of` for the labels of a function.
 - `ocaml/show`: what `#show` prints, as data.
 - `ocaml/packages`, `ocaml/require`: findlib packages, and loading one.
 - `ocaml/env`: what the session has defined since it started.
@@ -377,9 +380,7 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
 
 Still to do:
 
-- For the editor: an `ocaml/eldoc` op in place of the lexer's guess at
-  the function being applied, with the argument at the cursor marked;
-  settings and themes; C-x C-e;
+- For the editor: settings and themes; C-x C-e;
   output from other clients above the prompt.
 - The `ocaml` flags beyond `-I`, `-init` and `-noinit`, `neotop ports`,
   `--max-output`.

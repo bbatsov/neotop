@@ -211,32 +211,71 @@ let argument_at { source = s; tokens; unfinished } cursor =
   in
   find tokens
 
+type call = { head : string; given : string list; label : string option }
+
 (* The function whose arguments the cursor is among, or failing that the
-   one applied around it. It's a guess from the tokens: it walks back to
-   where the application starts and takes the name there. *)
-let head_at ({ source = s; _ } as lexed) cursor =
+   one applied around it, with the arguments it has before the one at the
+   cursor: for each its label, or nothing. It's a guess from the tokens: it
+   walks back to where the application starts and takes the name there. *)
+let call_at ({ source = s; _ } as lexed) cursor =
   if in_text lexed cursor then None
   else
-    let name t = Some (String.sub s t.start (t.stop - t.start)) in
-    (* [first] is the leftmost name of the application so far. [seeking]
-       means it had none, and we're after the delimiter that encloses it:
-       [first] is nothing all the while. *)
-    let rec walk depth first seeking = function
-      | [] -> first
+    let text t = String.sub s t.start (t.stop - t.start) in
+    (* A label without its ~ or ?, and whether a value follows it. *)
+    let label t =
+      let text = text t in
+      let colon = text.[String.length text - 1] = ':' in
+      (String.sub text 1 (String.length text - if colon then 2 else 1), colon)
+    in
+    (* An application so far, leftmost first: each part's label and, for a
+       name, the name. It's one when it starts with a name. *)
+    let finish inside current = function
+      | (_, Some head) :: arguments -> Some (head, List.map fst arguments, inside, current)
+      | _ -> None
+    in
+    (* [inside] says the cursor is in a bracket that's an argument of the
+       application being walked, and [current] is that argument's label.
+       [seeking] means there was no application at this level, and we're
+       after the delimiter that encloses it. *)
+    let rec walk depth parts seeking inside current = function
+      | [] -> finish inside current parts
       | t :: rest -> (
           match t.kind with
-          | Comment -> walk depth first seeking rest
-          | Close -> walk (depth + 1) (if depth = 0 then None else first) seeking rest
-          | Open when depth > 0 -> walk (depth - 1) first seeking rest
-          | Open -> if first <> None then first else walk 0 None false rest
-          | Terminator -> first
-          | _ when depth > 0 || seeking -> walk depth first seeking rest
-          | Lident | Uident -> walk depth (name t) false rest
-          | Number | String | Char | Typevar | Label -> walk depth None false rest
-          | Keyword | Operator | Separator | Directive ->
-              if first <> None then first else walk depth None true rest)
+          | Comment -> walk depth parts seeking inside current rest
+          | Close ->
+              let parts = if depth = 0 && not seeking then ("", None) :: parts else parts in
+              walk (depth + 1) parts seeking inside current rest
+          | Open when depth > 0 -> walk (depth - 1) parts seeking inside current rest
+          | Open -> (
+              match finish inside current parts with
+              | Some _ as found -> found
+              | None -> walk 0 [] false true None rest)
+          | Terminator -> finish inside current parts
+          | _ when depth > 0 || seeking -> walk depth parts seeking inside current rest
+          | Lident | Uident -> walk depth (("", Some (text t)) :: parts) false inside current rest
+          | Number | String | Char | Typevar -> walk depth (("", None) :: parts) false inside current rest
+          | Label -> (
+              match (label t, parts) with
+              | (name, true), [] when inside && current = None -> walk depth parts false inside (Some name) rest
+              | (name, true), (_, value) :: parts -> walk depth ((name, value) :: parts) false inside current rest
+              | (name, _), parts -> walk depth ((name, None) :: parts) false inside current rest)
+          | Keyword | Operator | Separator | Directive -> (
+              match finish inside current parts with
+              | Some _ as found -> found
+              | None -> walk depth [] true inside current rest))
     in
-    walk 0 None false (List.rev (List.filter (fun t -> t.start < cursor) lexed.tokens))
+    let before = List.rev (List.filter (fun t -> t.start < cursor && t.kind <> Comment) lexed.tokens) in
+    match walk 0 [] false false None before with
+    | None -> None
+    | Some (head, arguments, true, current) -> Some { head; given = arguments; label = current }
+    | Some (head, arguments, false, _) -> (
+        (* An argument the cursor is right after is the one being typed. *)
+        let typing = match before with t :: _ -> t.stop >= cursor && t.kind <> Close | [] -> false in
+        match List.rev arguments with
+        | last :: given when typing -> Some { head; given = List.rev given; label = (if last = "" then None else Some last) }
+        | _ -> Some { head; given = arguments; label = None })
+
+let head_at lexed cursor = Option.map (fun call -> call.head) (call_at lexed cursor)
 
 (* The delimiter at the cursor, or the one just before it, and its match. *)
 let matching lexed cursor =

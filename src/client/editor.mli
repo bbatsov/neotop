@@ -5,14 +5,19 @@ type t
 type candidate = { name : string; detail : string }
 (** A completion, and what to say about it: its type or its kind. *)
 
+type hint = (string * bool) list
+(** A line to show under the input, in pieces: each one's text, and whether
+    it stands out. *)
+
 val create :
-  ?complete:(?directive:string -> string -> candidate list) ->
-  ?hint:(string -> string option) ->
+  ?complete:(?directive:string -> ?labels_of:string -> string -> candidate list) ->
+  ?hint:(Lexer.call -> hint) ->
   History.t ->
   t
 (** [complete] gives the completions of a prefix, which is the start of a
-    name, or of the string that [directive] takes. [hint] gives the line to
-    show under the input for the name of a function being applied. *)
+    name, of the string that [directive] takes, or of a label of the
+    function [labels_of] names. [hint] gives the line to
+    show under the input for a function being applied. *)
 
 type result = Phrase of string | Interrupted | Eof
 

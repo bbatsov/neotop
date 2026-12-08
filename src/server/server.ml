@@ -128,6 +128,21 @@ let on_evaluator conn request run =
   in
   submit { id = B.dict_get_str "id" request; interruptible = false; run }
 
+(* The labels of a function's parameters, for completing after a ~. *)
+let labels sym prefix =
+  match Option.bind (Lookup.eldoc ~given:[] ~label:None sym) (B.dict_get "params") with
+  | Some (B.List params) ->
+      List.filter_map
+        (function
+          | B.Dict p -> (
+              match B.dict_get_str "label" p with
+              | Some name when String.starts_with ~prefix name ->
+                  Some { Complete.name; kind = "label"; detail = B.dict_get_str "type" p }
+              | _ -> None)
+          | _ -> None)
+        params
+  | _ -> []
+
 let completions conn request =
   let prefix = Option.value ~default:"" (B.dict_get_str "prefix" request) in
   on_evaluator conn request (fun () ->
@@ -137,9 +152,10 @@ let completions conn request =
             B.Dict
               ([ ("candidate", B.Str c.name); ("type", B.Str c.kind) ]
               @ match c.detail with Some d -> [ ("sig", B.Str d) ] | None -> []))
-          (match B.dict_get_str "ocaml/directive" request with
-          | Some directive -> Complete.argument ~directive prefix
-          | None -> Complete.complete prefix)
+          (match (B.dict_get_str "ocaml/directive" request, B.dict_get_str "ocaml/labels-of" request) with
+          | Some directive, _ -> Complete.argument ~directive prefix
+          | None, Some sym -> labels sym prefix
+          | None, None -> Complete.complete prefix)
       in
       finish conn request [ ("completions", B.List candidates) ])
 
@@ -149,6 +165,18 @@ let lookup conn request =
       match Lookup.lookup sym with
       | Some info -> finish conn request [ ("info", B.Dict info) ]
       | None -> finish conn request ~status:[ "no-info" ] [])
+
+let eldoc conn request =
+  required "sym" conn request @@ fun sym ->
+  let given =
+    match B.dict_get "given" request with
+    | Some (B.List l) -> List.filter_map (function B.Str s -> Some s | _ -> None) l
+    | _ -> []
+  in
+  on_evaluator conn request (fun () ->
+      match Lookup.eldoc ~given ~label:(B.dict_get_str "label" request) sym with
+      | Some info -> finish conn request info
+      | None -> finish conn request ~status:[ "no-eldoc" ] [])
 
 let type_of conn request =
   required "code" conn request @@ fun code ->
@@ -195,7 +223,7 @@ let ops =
     ("clone", clone); ("close", close); ("completions", completions);
     ("eval", fun conn request -> required "code" conn request (eval conn request));
     ("interrupt", interrupt); ("load-file", load_file); ("lookup", lookup);
-    ("ls-sessions", ls_sessions); ("ocaml/type-of", type_of); ("stdin", stdin);
+    ("ls-sessions", ls_sessions); ("ocaml/eldoc", eldoc); ("ocaml/type-of", type_of); ("stdin", stdin);
   ]
 
 let describe conn request =

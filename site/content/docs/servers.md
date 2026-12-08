@@ -57,9 +57,10 @@ another language gets a working OCaml REPL:
 | `load-file` | The same, for the contents of a file in `file`, with `file-path` as the name errors use |
 | `interrupt` | Stops the evaluation that's running |
 | `stdin` | Gives the running code input |
-| `completions` | What `prefix` completes to: each candidate with its `type` (the kind) and, when it has one, its OCaml type as `sig`. With `ocaml/directive`, the prefix is part of the string that directive takes |
+| `completions` | What `prefix` completes to: each candidate with its `type` (the kind) and, when it has one, its OCaml type as `sig`. With `ocaml/directive`, the prefix is part of the string that directive takes, and with `ocaml/labels-of`, a label of the function it names |
 | `lookup` | For `sym`: its `kind`, its signature as `sig`, its `doc`, and the `file`, `line` and `column` it's defined on |
 | `clone`, `close`, `ls-sessions` | Sessions, which share one toplevel environment for now. `describe` says so |
+| `ocaml/eldoc` | What the function `sym` takes: `params`, each with its `type` and, when it has them, its `label` and `optional`, and the `return` type. With `given`, the labels of the arguments that are there already (an empty string for one without), and `label` for the one being typed, `active` is the index of the parameter the next argument goes into |
 | `ocaml/type-of` | The type of the expression in `code`, without evaluating it |
 
 Ops of neotop's own go under an `ocaml/` prefix, the way cider-nrepl

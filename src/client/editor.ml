@@ -5,6 +5,10 @@
 
 type candidate = { name : string; detail : string }
 
+(* What goes under the input: pieces of text, with the ones that stand
+   out, as the parameter being filled in does. *)
+type hint = (string * bool) list
+
 type menu = {
   candidates : candidate array;
   mutable selected : int;  (* -1 until one is picked *)
@@ -21,8 +25,8 @@ type search = {
 
 type t = {
   history : History.t;
-  complete : ?directive:string -> string -> candidate list;
-  hint_for : string -> string option;
+  complete : ?directive:string -> ?labels_of:string -> string -> candidate list;
+  hint_for : Lexer.call -> hint;
   mutable text : string;
   mutable lexed : Lexer.t;  (* [text]'s tokens, kept up by [set] *)
   mutable cursor : int;
@@ -33,9 +37,9 @@ type t = {
   mutable kill : string;
   mutable menu : menu option;
   mutable search : search option;
-  mutable hint : string;
-  mutable hint_name : string option;
-  hints : (string, string option) Hashtbl.t;
+  mutable hint : hint;
+  mutable hint_call : Lexer.call option;
+  hints : (Lexer.call, hint) Hashtbl.t;
   mutable entry : int;  (* the history entry being shown, -1 for none *)
   mutable draft : string;
   mutable drawn : string list;  (* the rows drawn last *)
@@ -46,11 +50,11 @@ type t = {
 type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
 type result = Phrase of string | Interrupted | Eof
 
-let create ?(complete = fun ?directive:_ _ -> []) ?(hint = fun _ -> None) history =
+let create ?(complete = fun ?directive:_ ?labels_of:_ _ -> []) ?(hint = fun _ -> []) history =
   {
     history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
     electric = None;
-    kill = ""; menu = None; search = None; hint = ""; hint_name = None;
+    kill = ""; menu = None; search = None; hint = []; hint_call = None;
     hints = Hashtbl.create 16; entry = -1; draft = ""; drawn = []; drawn_row = 0;
     final_rows = 0;
   }
@@ -263,15 +267,24 @@ let common_prefix a b =
    as the candidates agree, and all the way when there's only one. *)
 let offer t ~tab =
   t.menu <- None;
+  (* After a ~ or a ?, the labels of the function being applied. *)
+  let label start =
+    if start > 0 && (t.text.[start - 1] = '~' || t.text.[start - 1] = '?') then
+      Lexer.head_at t.lexed (start - 1)
+    else None
+  in
   let target =
     match Lexer.argument_at t.lexed t.cursor with
-    | Some (start, directive, prefix) -> Some (start, prefix, Some directive)
-    | None -> Option.map (fun (start, prefix) -> (start, prefix, None)) (Lexer.prefix_at t.lexed t.cursor)
+    | Some (start, directive, prefix) -> Some (start, prefix, Some directive, None)
+    | None -> (
+        match Lexer.prefix_at t.lexed t.cursor with
+        | Some (start, prefix) -> Some (start, prefix, None, label start)
+        | None -> Option.map (fun _ -> (t.cursor, "", None, label t.cursor)) (label t.cursor))
   in
   match target with
   | None -> ()
-  | Some (start, prefix, directive) -> (
-      match t.complete ?directive prefix with
+  | Some (start, prefix, directive, labels_of) -> (
+      match t.complete ?directive ?labels_of prefix with
       | [] -> ()
       | [ only ] when tab ->
           remember t;
@@ -431,19 +444,19 @@ let feed t key =
 (* What goes under the input when there's no menu: the type of the
    function being applied. Answers whether it changed. *)
 let refresh_hint t =
-  let name = if t.menu = None && t.search = None then Lexer.head_at t.lexed t.cursor else None in
-  if name = t.hint_name then false
+  let call = if t.menu = None && t.search = None then Lexer.call_at t.lexed t.cursor else None in
+  if call = t.hint_call then false
   else (
-    t.hint_name <- name;
-    let lookup name =
-      match Hashtbl.find_opt t.hints name with
+    t.hint_call <- call;
+    let lookup call =
+      match Hashtbl.find_opt t.hints call with
       | Some hint -> hint
       | None ->
-          let hint = t.hint_for name in
-          Hashtbl.replace t.hints name hint;
+          let hint = t.hint_for call in
+          Hashtbl.replace t.hints call hint;
           hint
     in
-    t.hint <- Option.value ~default:"" (Option.bind name lookup);
+    t.hint <- Option.fold ~none:[] ~some:lookup call;
     true)
 
 (* Drawing *)
@@ -524,7 +537,20 @@ let extra_rows t ~columns ~height =
           ^ " " ^ Theme.paint Theme.Faint detail)
         window
       @ if hidden > 0 then [ faint (Printf.sprintf " and %d more" hidden) ] else []
-  | None, None -> if t.hint = "" then [] else [ faint t.hint ]
+  | None, None ->
+      if t.hint = [] then []
+      else
+        (* As much of it as fits, each piece in its own style. *)
+        let room = ref (columns - 1) in
+        [
+          String.concat ""
+            (List.map
+               (fun (text, stands_out) ->
+                 let text = fit text !room in
+                 room := !room - width text;
+                 Theme.paint (if stands_out then Theme.Active else Theme.Faint) text)
+               t.hint);
+        ]
 
 let draw ?(final = false) t (term : Terminal.t) =
   let height, columns = term.size () in
@@ -596,8 +622,8 @@ let read t (term : Terminal.t) =
   t.undo <- [];
   t.menu <- None;
   t.search <- None;
-  t.hint <- "";
-  t.hint_name <- None;
+  t.hint <- [];
+  t.hint_call <- None;
   t.entry <- -1;
   t.drawn <- [];
   t.drawn_row <- 0;

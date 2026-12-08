@@ -51,9 +51,12 @@ let ask client ~wait op fields =
   try Some (Client.ask ~deadline:(Unix.gettimeofday () +. wait) client op fields)
   with Transport.Timeout -> None
 
-let complete client ?directive prefix =
-  let directive = Option.fold ~none:[] ~some:(fun d -> [ ("ocaml/directive", Bencode.Str d) ]) directive in
-  match ask client ~wait:1. "completions" (("prefix", Bencode.Str prefix) :: directive) with
+let complete client ?directive ?labels_of prefix =
+  let context =
+    Option.fold ~none:[] ~some:(fun d -> [ ("ocaml/directive", Bencode.Str d) ]) directive
+    @ Option.fold ~none:[] ~some:(fun f -> [ ("ocaml/labels-of", Bencode.Str f) ]) labels_of
+  in
+  match ask client ~wait:1. "completions" (("prefix", Bencode.Str prefix) :: context) with
   | None -> []
   | Some response -> (
       match Bencode.dict_get "completions" response with
@@ -73,13 +76,39 @@ let complete client ?directive prefix =
             candidates
       | _ -> [])
 
-let hint client name =
-  match Option.bind (ask client ~wait:0.3 "lookup" [ ("sym", Bencode.Str name) ]) (Bencode.dict_get "info") with
-  | Some (Bencode.Dict info) ->
-      Option.map
-        (fun s -> String.concat " " (List.map String.trim (String.split_on_char '\n' s)))
-        (Bencode.dict_get_str "sig" info)
-  | _ -> None
+(* The line under the input: what the function being applied takes, with
+   the parameter the argument at the cursor goes into standing out. For
+   what isn't a function, a constructor say, its signature. *)
+let hint client (call : Lexer.call) : Editor.hint =
+  let fields =
+    [ ("sym", Bencode.Str call.head); ("given", Bencode.List (List.map (fun l -> Bencode.Str l) call.given)) ]
+    @ Option.fold ~none:[] ~some:(fun l -> [ ("label", Bencode.Str l) ]) call.label
+  in
+  let eldoc = ask client ~wait:0.3 "ocaml/eldoc" fields in
+  match Option.map (fun r -> (Bencode.dict_get "params" r, Bencode.dict_get_str "return" r)) eldoc with
+  | Some (Some (Bencode.List params), Some return) ->
+      let active = match Option.bind eldoc (Bencode.dict_get "active") with Some (Bencode.Int i) -> i | _ -> -1 in
+      let param i = function
+        | Bencode.Dict p ->
+            let ty = Option.value ~default:"?" (Bencode.dict_get_str "type" p) in
+            let text =
+              match Bencode.dict_get_str "label" p with
+              | Some l -> (if Bencode.dict_get "optional" p = None then "~" else "?") ^ l ^ ":" ^ ty
+              | None -> ty
+            in
+            [ (text, i = active); (" -> ", false) ]
+        | _ -> []
+      in
+      ((call.head ^ " : ", false) :: List.concat (List.mapi param params)) @ [ (return, false) ]
+  | _ -> (
+      match
+        Option.bind (ask client ~wait:0.3 "lookup" [ ("sym", Bencode.Str call.head) ]) (Bencode.dict_get "info")
+      with
+      | Some (Bencode.Dict info) -> (
+          match Bencode.dict_get_str "sig" info with
+          | Some s -> [ (String.concat " " (List.map String.trim (String.split_on_char '\n' s)), false) ]
+          | None -> [])
+      | _ -> [])
 
 (* What's typed while an evaluation runs is for the program's standard
    input. *)
