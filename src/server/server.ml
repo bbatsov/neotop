@@ -77,7 +77,21 @@ let eval conn request ?name code =
           let outcome =
             Evaluator.eval ?name
               ~on_value:(fun v -> respond conn request [ ("value", B.Str v) ])
-              ~on_error:(fun e -> respond conn request [ ("err", B.Str e) ])
+              ~on_error:(fun at e ->
+                let location =
+                  match at with
+                  | Some (l : Evaluator.location) ->
+                      [
+                        ( "ocaml/location",
+                          B.Dict
+                            [
+                              ("start", B.Int l.start); ("end", B.Int l.stop); ("line", B.Int l.line);
+                              ("column", B.Int l.column);
+                            ] );
+                      ]
+                  | None -> []
+                in
+                respond conn request (("err", B.Str e) :: location))
               code
           in
           Capture.drain ();

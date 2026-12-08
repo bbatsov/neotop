@@ -30,16 +30,20 @@ val clear_interrupt : unit -> unit
 val toplevel_name : string
 (** The file name in the locations of what was typed at the toplevel. *)
 
+type location = { start : int; stop : int; line : int; column : int }
+(** Where an error is: the offsets in the code it starts and ends at, and
+    the line, from 1, and the column, from 0, of its start. *)
+
 val eval :
   ?name:string ->
   on_value:(string -> unit) ->
-  on_error:(string -> unit) ->
+  on_error:(location option -> string -> unit) ->
   string ->
   outcome
 (** Evaluates every phrase in the code, as [#use] would, the last [;;]
     being optional. [on_value] gets what the toplevel printed for a phrase,
     [on_error] the message of the one that failed, which ends the
-    evaluation. *)
+    evaluation, and where in the code the compiler places it. *)
 
 val type_of : string -> (string, string) result
 (** The type of an expression, without evaluating it. *)

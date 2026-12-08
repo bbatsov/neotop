@@ -9,7 +9,7 @@ Sleep 0.8
 # Enter before the ;; starts a new line.
 Type "let rec fib n ="
 Enter
-Type "  if n < 2 then n"
+Type "if n < 2 then n"
 Enter
 Type "else fib (n - 1) + fib (n - 2);;"
 Sleep 1.2
@@ -39,7 +39,7 @@ Wait /type shape/
 Sleep 0.6
 Type "let area = function"
 Enter
-Type "  | Circle r -> Float.pi *. r *. r"
+Type "| Circle r -> Float.pi *. r *. r"
 Enter
 Type "| Rect (w, h) -> w *. h;;"
 Enter

@@ -20,6 +20,11 @@ val read : t -> Terminal.t -> result
 (** Reads a phrase, up to its terminator, and adds it to the history. The
     terminal has to be in raw mode: see [Terminal.with_raw]. *)
 
+val underline : t -> Terminal.t -> int -> int -> unit
+(** Marks where an error is in the phrase [read] just answered with, between
+    two of its offsets, by drawing it again over itself. Only right after
+    [read], before anything else gets printed. *)
+
 (** {1 The parts of [read]} *)
 
 type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen

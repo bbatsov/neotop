@@ -130,11 +130,28 @@ let load_dune_project () =
       true
   | _ -> false
 
+type location = { start : int; stop : int; line : int; column : int }
+
+(* Where in the code an error is, when it's one the compiler places. *)
+let location_of name exn =
+  match Location.error_of_exn exn with
+  | Some (`Ok { main = { loc; _ }; _ }) when (not loc.loc_ghost) && loc.loc_start.pos_fname = name ->
+      let start = loc.loc_start in
+      Some
+        {
+          start = start.pos_cnum;
+          stop = loc.loc_end.pos_cnum;
+          line = start.pos_lnum;
+          column = start.pos_cnum - start.pos_bol;
+        }
+  | _ | (exception _) -> None
+
 let eval ?(name = toplevel_name) ~on_value ~on_error code =
+  let failed_at = ref None in
   let emit ok =
     Capture.drain ();
     let s = take () in
-    if s <> "" then if ok then on_value s else on_error s
+    if s <> "" then if ok then on_value s else on_error !failed_at s
   in
   try
     Location.reset ();
@@ -143,6 +160,7 @@ let eval ?(name = toplevel_name) ~on_value ~on_error code =
     | exception (Sys.Break as e) -> raise e
     | exception e ->
         report e;
+        failed_at := location_of name e;
         emit false;
         Failed
     | phrases ->
@@ -150,7 +168,7 @@ let eval ?(name = toplevel_name) ~on_value ~on_error code =
           | [] -> Ok
           | _ :: _ when !broke ->
               (* Interrupted between two phrases, where nothing raises. *)
-              on_error "Interrupted.\n";
+              on_error None "Interrupted.\n";
               Interrupted
           | phrase :: rest ->
               let snapshot = Btype.snapshot () in
@@ -175,6 +193,7 @@ let eval ?(name = toplevel_name) ~on_value ~on_error code =
                 | e ->
                     Btype.backtrack snapshot;
                     report e;
+                    failed_at := location_of name e;
                     false
               in
               emit ok;

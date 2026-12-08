@@ -114,6 +114,23 @@ comment has docs as well.
 `#show` and the standard toplevel's other directives are all there.
 `#help;;` lists them.
 
+## Errors
+
+Errors and warnings are the compiler's own, word for word. When an error
+is somewhere in what you typed, that part of the phrase gets underlined
+where it is on the screen as well, which helps in a phrase of several
+lines:
+
+```
+# let greet name =
+    "Hello, " ^ name + 1;;
+Line 2, characters 14-22:
+2 |   "Hello, " ^ name + 1;;
+                  ^^^^^^^^
+Error: This expression has type int but an expression was expected of type
+         string
+```
+
 ## While code runs
 
 Ctrl-C interrupts the evaluation and gets you your prompt back. The

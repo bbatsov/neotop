@@ -198,6 +198,11 @@ connect and get a working OCaml REPL.
 - `completions` knows values, constructors, labels, types, modules, module
   types, keywords, directives and, after `#require "`, findlib packages.
   Candidates carry a `type` (the kind) and, for values, their OCaml type.
+- An `err` for an error the compiler places in the code comes with an
+  `ocaml/location`: the `start` and `end` offsets in the code, and the
+  `line` and `column` of the start. The REPL underlines that part of the
+  phrase, as `ocaml` does on a terminal, when the phrase is still the last
+  thing on the screen.
 - `lookup` answers with the kind, the type or signature, the doc comment
   (read from the `.cmti` or `.cmt`), and the file and line.
 
@@ -375,8 +380,7 @@ Still to do:
 - For the editor: an `ocaml/eldoc` op in place of the lexer's guess at
   the function being applied, with the argument at the cursor marked; a
   redisplay that only writes what changed; settings and themes; C-x C-e;
-  output from other clients above the prompt; the error's location
-  underlined in the input, as `ocaml` does.
+  output from other clients above the prompt.
 - The `ocaml` flags beyond `-I`, `-init` and `-noinit`, `neotop ports`,
   `--max-output`.
 - `#type`, and the rest of the `ocaml/` ops.

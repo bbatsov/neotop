@@ -45,15 +45,22 @@ let server =
 
 let client = server.client
 
-type evaluation = { values : string list; out : string; err : string; status : Evaluation.status }
+type evaluation = {
+  values : string list;
+  out : string;
+  err : string;
+  status : Evaluation.status;
+  at : (int * int) option;  (* where the error is *)
+}
 
 let run ?(client = client) ?timeout op fields =
-  let out = Buffer.create 64 and err = Buffer.create 64 in
+  let out = Buffer.create 64 and err = Buffer.create 64 and at = ref None in
   let r =
-    Evaluation.run ?timeout ~on_out:(Buffer.add_string out) ~on_err:(Buffer.add_string err) ~on_value:ignore
-      client op fields
+    Evaluation.run ?timeout
+      ~on_error_at:(fun start stop -> at := Some (start, stop))
+      ~on_out:(Buffer.add_string out) ~on_err:(Buffer.add_string err) ~on_value:ignore client op fields
   in
-  { values = r.values; out = Buffer.contents out; err = Buffer.contents err; status = r.status }
+  { values = r.values; out = Buffer.contents out; err = Buffer.contents err; status = r.status; at = !at }
 
 let eval ?client ?timeout code = run ?client ?timeout "eval" [ ("code", Bencode.Str code) ]
 
@@ -109,15 +116,18 @@ let () =
   check "a type error fails the evaluation" (r.status = Failed);
   check "the error is the compiler's" (contains ~sub:"Error: This constant has type string" r.err);
   check "the error shows the code" (contains ~sub:"1 + \"a\"" r.err);
+  check "and comes with where it is in the code" (r.at = Some (17, 20));
   check "phrases before the error ran" (r.values = [ "val ok : int = 1\n" ]);
   let r = eval "never" in
   check "phrases after the error didn't" (r.status = Failed);
   let r = eval "failwith \"boom\"" in
   check "an exception fails the evaluation" (r.status = Failed);
+  check "and is nowhere in the code" (r.at = None);
   check_string "the exception prints as in the toplevel"
     ~expected:"Exception: Failure \"boom\".\n" r.err;
   let r = eval "1 +" in
   check "a syntax error fails the evaluation" (r.status = Failed && contains ~sub:"Syntax error" r.err);
+  check "and has a place too" (r.at = Some (3, 3));
   let r = eval "40 + 2" in
   check_string "no blank line after an earlier error" ~expected:"- : int = 42\n"
     (String.concat "" r.values)

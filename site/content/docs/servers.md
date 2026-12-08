@@ -53,7 +53,7 @@ another language gets a working OCaml REPL:
 | Op | |
 |---|---|
 | `describe` | The ops, and the versions of neotop and OCaml |
-| `eval` | Evaluates the phrases in `code`. Each phrase gets a `value` with what the toplevel printed for it, output comes as `out` and `err` as it's printed, and a phrase that fails stops the rest with the status `eval-error` |
+| `eval` | Evaluates the phrases in `code`. Each phrase gets a `value` with what the toplevel printed for it, output comes as `out` and `err` as it's printed, and a phrase that fails stops the rest with the status `eval-error`. An error the compiler places in the code comes with an `ocaml/location`: the `start` and `end` offsets in `code`, and the `line` and `column` of its start |
 | `load-file` | The same, for the contents of a file in `file`, with `file-path` as the name errors use |
 | `interrupt` | Stops the evaluation that's running |
 | `stdin` | Gives the running code input |

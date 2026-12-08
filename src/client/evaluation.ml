@@ -13,13 +13,21 @@ let status_name = function
   | Timed_out -> "timeout"
 
 (* Sends the request, which is an eval or a load-file, and follows it to
-   its end. [on_out], [on_err] and [on_value] see everything as it comes.
+   its end. [on_out], [on_err] and [on_value] see everything as it comes,
+   and [on_error_at] the offsets in the code of an error, before its
+   message goes to [on_err].
    Ctrl-C interrupts the evaluation, and so does running past the timeout.
    [tick] gets called every now and then. *)
-let run ?timeout ?(tick = ignore) ~on_out ~on_err ~on_value client op fields =
+let run ?timeout ?(tick = ignore) ?(on_error_at = fun _ _ -> ()) ~on_out ~on_err ~on_value client op fields =
   let values = ref [] and status = ref Ok in
   let on_response r =
     Option.iter on_out (Client.str "out" r);
+    (match Bencode.dict_get "ocaml/location" r with
+    | Some (Bencode.Dict at) -> (
+        match (Bencode.dict_get "start" at, Bencode.dict_get "end" at) with
+        | Some (Bencode.Int start), Some (Bencode.Int stop) -> on_error_at start stop
+        | _ -> ())
+    | _ -> ());
     Option.iter on_err (Client.str "err" r);
     Option.iter (fun s -> values := s :: !values; on_value s) (Client.str "value" r);
     if Client.has_status "eval-error" r then status := Failed;

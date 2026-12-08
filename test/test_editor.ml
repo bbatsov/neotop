@@ -358,6 +358,18 @@ let () =
   check "the end of the input" (read "\x04" = (Editor.Eof, [ "#" ]));
   check "a terminal that went away" (read "" = (Editor.Eof, [ "#" ]));
   check "shorter text leaves nothing of the longer" (read "a\rb\rc\x7f\x7f\x7f\x7f;;\r" = (Editor.Phrase "a;;", [ "# a;;" ]));
+  (* An error gets marked in the phrase, drawn again where it is. *)
+  let colors = !Theme.colors in
+  Theme.colors := true;
+  let marked = editor () and screen = Screen.create 40 and written = Buffer.create 256 in
+  let term = Screen.terminal ~typed:"\027[200~  1 + \"a\";;\027[201~\r" screen in
+  let term = { term with output = (fun s -> Buffer.add_string written s; term.output s) } in
+  check "a phrase to mark" (Editor.read marked term = Editor.Phrase "1 + \"a\";;");
+  Buffer.clear written;
+  Editor.underline marked term 4 7;
+  check "the error is underlined in the phrase" (contains ~sub:"\027[4;31m\"a\"\027[0m" (Buffer.contents written));
+  check "which stays where it was" (Screen.lines screen = [ "#   1 + \"a\";;" ] && screen.row = 1);
+  Theme.colors := colors;
   let editor = editor () in
   ignore (Editor.read editor (Screen.terminal ~typed:"1;;\r" (Screen.create 40)));
   check "what was read is in the history"

@@ -39,6 +39,7 @@ type t = {
   mutable entry : int;  (* the history entry being shown, -1 for none *)
   mutable draft : string;
   mutable drawn_row : int;  (* the cursor's row in what was drawn last *)
+  mutable final_rows : int;  (* the rows the phrase took when it was sent *)
 }
 
 type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
@@ -50,6 +51,7 @@ let create ?(complete = fun ?directive:_ _ -> []) ?(hint = fun _ -> None) histor
     electric = None;
     kill = ""; menu = None; search = None; hint = ""; hint_name = None;
     hints = Hashtbl.create 16; entry = -1; draft = ""; drawn_row = 0;
+    final_rows = 0;
   }
 
 let text t = t.text
@@ -442,13 +444,19 @@ let menu_rows = 8
 
 (* The rows of the input, each as it goes to the terminal, and the row
    and column the cursor is at. *)
-let input_rows t ~columns =
+let input_rows ?error t ~columns =
   let styles = Theme.styles t.lexed in
-  Option.iter
-    (fun (a, b) ->
-      styles.(a) <- Theme.Matching;
-      styles.(b) <- Theme.Matching)
-    (Lexer.matching t.lexed t.cursor);
+  (match error with
+  | Some (start, stop) ->
+      for i = max 0 start to min stop (length t) - 1 do
+        styles.(i) <- Theme.Error
+      done
+  | None ->
+      Option.iter
+        (fun (a, b) ->
+          styles.(a) <- Theme.Matching;
+          styles.(b) <- Theme.Matching)
+        (Lexer.matching t.lexed t.cursor));
   let rows = ref [] and row = Buffer.create 128 and run = Buffer.create 64 in
   let style = ref Theme.Plain and column = ref 0 and at = ref (0, 0) in
   let flush () =
@@ -528,6 +536,7 @@ let draw ?(final = false) t (term : Terminal.t) =
   Buffer.add_string out (String.concat "\r\n" (rows @ extra));
   if final then (
     Buffer.add_string out "\r\n";
+    t.final_rows <- List.length rows;
     t.drawn_row <- 0)
   else (
     move (List.length rows + List.length extra - 1 - row) 'A';
@@ -536,6 +545,19 @@ let draw ?(final = false) t (term : Terminal.t) =
     t.drawn_row <- row);
   Buffer.add_string out "\027[?25h";
   term.output (Buffer.contents out)
+
+(* Draws the phrase that was just sent again, over itself, with the part
+   of it an error is in marked. That only works while nothing's been
+   printed under it and all of it is still on the screen. The offsets are
+   the phrase's, which starts at the first thing typed that isn't a
+   space. *)
+let underline t (term : Terminal.t) start stop =
+  let height, columns = term.size () in
+  if t.final_rows > 0 && t.final_rows < height then (
+    let rec lead i = if i < length t && String.trim (String.make 1 t.text.[i]) = "" then lead (i + 1) else i in
+    let lead = lead 0 in
+    let rows, _ = input_rows ~error:(lead + start, lead + stop) t ~columns in
+    term.output (Printf.sprintf "\027[%dA\r\027[J%s\r\n" t.final_rows (String.concat "\r\n" rows)))
 
 (* Reads a phrase. The terminal has to be in raw mode. *)
 let read t (term : Terminal.t) =

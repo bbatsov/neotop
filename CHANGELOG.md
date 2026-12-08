@@ -18,3 +18,5 @@
 - The REPL indents new lines by what the code before them opens, moves a
   line back when a word like `in`, `end` or `|` starts it, and M-q indents
   the whole phrase again.
+- An error's `err` response carries an `ocaml/location`, and the REPL
+  underlines the part of the phrase the error is in.

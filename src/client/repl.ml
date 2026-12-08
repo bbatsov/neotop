@@ -111,10 +111,19 @@ let run client =
       flush channel;
       fresh := s.[String.length s - 1] = '\n')
   in
+  (* Where an error is gets marked in the phrase itself, while that's
+     still the last thing on the screen. *)
+  let printed = ref false and mark = ref (fun _ _ -> ()) in
+  let print channel s =
+    printed := !printed || s <> "";
+    print channel s
+  in
   let evaluate code =
+    printed := false;
     ignore
       (Evaluation.run
          ?tick:(if editing then Some (forward_stdin client) else None)
+         ~on_error_at:(fun start stop -> if not !printed then !mark start stop)
          ~on_out:(print stdout) ~on_err:(print stderr)
          ~on_value:(fun v -> print stdout (if editing then Theme.highlight v else v))
          client "eval" [ ("code", Bencode.Str code) ])
@@ -127,6 +136,7 @@ let run client =
         [ Sys.sigterm; Sys.sighup ];
       let editor = Editor.create ~complete:(complete client) ~hint:(hint client) (History.load ()) in
       let term = Terminal.stdio () in
+      mark := Editor.underline editor term;
       let rec read () =
         if not !fresh then print stdout "\n";
         flush stdout;
