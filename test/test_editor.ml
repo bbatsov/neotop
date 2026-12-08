@@ -24,6 +24,10 @@ let kinds code =
   List.map (fun (t : Lexer.token) -> (t.kind, String.sub code t.start (t.stop - t.start))) (Lexer.lex code).tokens
 
 let () =
+  check "a binding operator is one keyword"
+    (kinds "let* x = y and+ z = w" |> List.filter (fun (k, _) -> k = Lexer.Keyword) |> List.map snd = [ "let*"; "and+" ])
+
+let () =
   check "tokens"
     (kinds "let x = List.map f 1.5e-3 'a' \"s\" (* c *) ~l:Some 'b;;"
     = Lexer.[

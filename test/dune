@@ -13,3 +13,8 @@
  (name test_editor)
  (modules test_editor)
  (libraries check neotop_client))
+
+(test
+ (name test_lexer)
+ (modules test_lexer)
+ (libraries check neotop_client compiler-libs.common))

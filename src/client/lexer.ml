@@ -129,7 +129,11 @@ let lex s =
           else if is_upper c then path_end i
           else if is_lower c then
             let stop = while_ is_ident i in
-            (stop, if Hashtbl.mem keywords (String.sub s i (stop - i)) then Keyword else Lident)
+            let word = String.sub s i (stop - i) in
+            (* let* and and+ are binding operators: a keyword each. *)
+            if (word = "let" || word = "and") && has stop (String.contains "$&*+-/<=>@^|") then
+              (while_ is_operator stop, Keyword)
+            else (stop, if Hashtbl.mem keywords word then Keyword else Lident)
           else if c = '#' && fresh then (while_ is_ident (i + 1), Directive)
           else if c = ';' then if at (i + 1) ';' then (i + 2, Terminator) else (i + 1, Separator)
           else if c = ',' then (i + 1, Separator)
