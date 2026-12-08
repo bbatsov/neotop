@@ -37,3 +37,4 @@
 - A settings file, `~/.config/neotop/config`, with color themes
   (`tokyo-night`, `zenburn`, `solarized-dark`, `solarized-light`) and a
   look of your own for any kind of text.
+- vi keys, with `keys = vi` in the settings.

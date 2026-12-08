@@ -126,7 +126,7 @@ let forward_stdin client =
 let run client =
   let tty = Unix.isatty Unix.stdin in
   let editing = capable () in
-  if editing then Config.load ();
+  let settings = if editing then Config.load () else Config.parse [] in
   if tty then banner client;
   (* Ctrl-C never ends the REPL. What it does depends on where it comes:
      see [read_plain] and [Evaluation.run]. The editor gets it as a key. *)
@@ -164,7 +164,7 @@ let run client =
       List.iter
         (fun signal -> Sys.set_signal signal (Sys.Signal_handle (fun _ -> exit 1)))
         [ Sys.sigterm; Sys.sighup ];
-      let editor = Editor.create ~complete:(complete client) ~hint:(hint client) (History.load ()) in
+      let editor = Editor.create ~vi:settings.vi ~complete:(complete client) ~hint:(hint client) (History.load ()) in
       let term = Terminal.stdio () in
       mark := Editor.underline editor term;
       let rec read () =

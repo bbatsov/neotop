@@ -385,6 +385,8 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   in the current directory, built and loaded, as `dune utop` does.
 - `#reload` and `neotop reload`: the dune project's libraries again, after
   a change.
+- vi keys, with `keys = vi` in the settings: insert and command mode, the
+  common motions and operators.
 - Settings in `~/.config/neotop/config`: a theme, and looks of one's own.
   The client reads it, and only for the line editor.
 - `#doc`, and doc comments from `.cmti` files, from `.cmt` files for units
@@ -392,8 +394,8 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
 
 Still to do:
 
-- For the editor: vi keys; C-x C-e; output from other clients above the
-  prompt.
+- For the editor: C-x C-e; output from other clients above the prompt;
+  counts for the vi keys.
 - `neotop ports`, `--max-output`.
 - The rest of the `ocaml/` ops.
 

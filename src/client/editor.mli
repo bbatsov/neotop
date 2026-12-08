@@ -10,6 +10,7 @@ type hint = (string * bool) list
     it stands out. *)
 
 val create :
+  ?vi:bool ->
   ?complete:(?directive:string -> ?labels_of:string -> string -> candidate list) ->
   ?hint:(Lexer.call -> hint) ->
   History.t ->
@@ -17,7 +18,8 @@ val create :
 (** [complete] gives the completions of a prefix, which is the start of a
     name, of the string that [directive] takes, or of a label of the
     function [labels_of] names. [hint] gives the line to
-    show under the input for a function being applied. *)
+    show under the input for a function being applied. With [vi] the keys
+    are vi's, starting in insert mode. *)
 
 type result = Phrase of string | Interrupted | Eof
 

@@ -102,8 +102,8 @@ let () =
   let problems = ref [] in
   let settings lines = Config.parse ~report:(fun line message -> problems := (line, message) :: !problems) lines in
   Theme.truecolor := true;
-  settings [ "# mine"; ""; "theme = tokyo-night"; "color.number = bright-red bold" ];
-  check "settings that are fine say nothing" (!problems = []);
+  let s = settings [ "# mine"; ""; "theme = tokyo-night"; "keys = vi"; "color.number = bright-red bold" ] in
+  check "the settings say which keys" (s.vi && !problems = []);
   check_string "a theme has colors of its own, and a setting goes over it"
     ~expected:"\027[38;2;187;154;247mlet\027[0m x = \027[1;91m1\027[0m" (Theme.highlight "let x = 1");
   Theme.truecolor := false;
@@ -275,7 +275,7 @@ end
 
 (* The editor *)
 
-let editor ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "List.iter" ]) () =
+let editor ?vi ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "List.iter" ]) () =
   let complete ?directive ?labels_of prefix =
     (if directive = Some "require" then [ "str"; "stdlib-shims" ]
      else if labels_of = Some "ListLabels.map" then [ "f" ]
@@ -290,7 +290,7 @@ let editor ?(history = []) ?(names = [ "List.map"; "List.map2"; "List.mapi"; "Li
       [ ("List.map : ", false); ("('a -> 'b)", call.given = []); (" -> ", false); ("'a list", List.length call.given = 1); (" -> 'b list", false) ]
     else []
   in
-  Editor.create ~complete ~hint { History.entries = history; file = None }
+  Editor.create ?vi ~complete ~hint { History.entries = history; file = None }
 
 let feed editor s = List.map (Editor.feed editor) (keys s)
 
@@ -298,6 +298,52 @@ let typed ?history s =
   let editor = editor ?history ?names:None () in
   ignore (feed editor s);
   Editor.text editor
+
+(* vi's keys: what's typed, with an ESC wherever the string has one. *)
+let vi ?history s =
+  let editor = editor ~vi:true ?history ?names:None () in
+  List.iteri
+    (fun i part ->
+      if i > 0 then ignore (Editor.feed editor Keys.Escape);
+      ignore (feed editor part))
+    (String.split_on_char '\027' s);
+  editor
+
+let () =
+  let text s = Editor.text (vi s) in
+  check_string "vi starts in insert mode" ~expected:"let x = 1" (text "let x = 1");
+  check_string "ESC goes to command mode, where the keys move" ~expected:"let Yx = 1X" (text "let x = 1\027aX\0270wiY");
+  check_string "h and l stay on the line" ~expected:"Yab\ncdX" (text "ab\ncd\027llllaX\027kkhhhhhiY");
+  check_string "b, e and $" ~expected:"foo.Zbar_baYz quxX" (text "foo.bar_baz qux\027$aX\027bbeiY\0270wwiZ");
+  check_string "e gets past a word that ends in a wider character" ~expected:"a\xc3\xa9 bX" (text "a\xc3\xa9 b\0270eeaX");
+  check_string "dw on a line's last word leaves the line break" ~expected:"a \n  c" (text "a b\n  c\027ggwdw");
+  check_string "x and X delete a character" ~expected:"ac" (text "abcd\027xX");
+  check_string "dw, and de" ~expected:"three" (text "one two three\0270dwde" |> String.trim);
+  check_string "D deletes the rest of the line" ~expected:"a c" (text "a bbb c dd\0270wdwwD" |> String.trim);
+  check_string "db and d$" ~expected:"a c" (text "a bbb c dd\0270wwdbwd$" |> String.trim);
+  check_string "cw changes a word and keeps the space" ~expected:"let y = 1" (text "let x = 1\0270wcwy");
+  check_string "C changes the rest of the line" ~expected:"let z" (text "let x = 1\0270wCz");
+  check_string "dd takes the line out" ~expected:"a\nc" (text "a\nb\nc\027kdd");
+  check_string "the last one too" ~expected:"a\nb" (text "a\nb\nc\027dd");
+  check_string "p puts it back under the cursor's line" ~expected:"b\na\nc" (text "a\nb\nc\027kkddp");
+  check_string "and P above it" ~expected:"a\nc\nb\nc" (text "a\nb\nc\027yykP");
+  check_string "p after x swaps characters" ~expected:"ba" (text "ab\0270xp");
+  check_string "cc keeps the line's indentation" ~expected:"let f x =\n  y" (text "let f x =\nx + 1\027ccy");
+  check_string "o opens a line, indented" ~expected:"let f x =\n  y" (text "let f x =\027oy");
+  check_string "O opens one above" ~expected:"a\nb" (text "b\027Oa");
+  check_string "I and A" ~expected:"<ab>" (text "ab\027I<\027A>");
+  check_string "r replaces a character" ~expected:"abX" (text "abc\027rX");
+  check_string "u undoes" ~expected:"abc" (text "abc\0270Du");
+  check_string "gg and G" ~expected:"Ya\nbX" (text "a\nb\027ggiY\027GaX");
+  check_string "ESC forgets a command that was started" ~expected:"ab" (text "ab\027d\027");
+  check "Enter still sends the phrase"
+    (let editor = vi "1;;\027" in
+     Editor.feed editor Keys.Enter = Editor.Submit "1;;");
+  check_string "k recalls the history" ~expected:"old;;" (Editor.text (vi ~history:[ "old;;" ] "\027k"));
+  let screen = Screen.create 40 in
+  let editor = vi "ab\027" in
+  Editor.draw editor (Screen.terminal screen);
+  check "in command mode the cursor is on the last character" ((screen.row, screen.column) = (0, 3))
 
 let drawn ?(columns = 40) ?(hint = false) ?final editor =
   let screen = Screen.create columns in

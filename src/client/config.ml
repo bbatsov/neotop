@@ -1,9 +1,12 @@
 (* The settings, from a file of lines like
 
      theme = tokyo-night
+     keys = vi
      color.keyword = #c678dd bold
 
    Lines that start with a # are comments. *)
+
+type t = { mutable vi : bool }
 
 let file () =
   let dir =
@@ -14,7 +17,7 @@ let file () =
   Option.map (fun dir -> Filename.concat (Filename.concat dir "neotop") "config") dir
 
 (* Applies one setting, or says what's wrong with it. *)
-let set key value =
+let set t key value =
   match key with
   | "theme" -> (
       match List.assoc_opt value Theme.themes with
@@ -23,6 +26,11 @@ let set key value =
           Error
             (Printf.sprintf "there's no theme called %s, only %s" value
                (String.concat ", " (List.map fst Theme.themes))))
+  | "keys" -> (
+      match value with
+      | "vi" -> Ok (t.vi <- true)
+      | "emacs" -> Ok (t.vi <- false)
+      | _ -> Error "keys is emacs or vi")
   | _ when String.starts_with ~prefix:"color." key -> (
       let name = String.sub key 6 (String.length key - 6) in
       match (List.assoc_opt name Theme.names, Theme.look_of_string value) with
@@ -34,6 +42,7 @@ let set key value =
 (* Reads the settings from lines. What's wrong with a line gets reported
    with its number, and the other lines still count. *)
 let parse ?(report = fun _ _ -> ()) lines =
+  let t = { vi = false } in
   List.iteri
     (fun i line ->
       let line = String.trim line in
@@ -43,8 +52,9 @@ let parse ?(report = fun _ _ -> ()) lines =
         | Some eq -> (
             let key = String.trim (String.sub line 0 eq) in
             let value = String.trim (String.sub line (eq + 1) (String.length line - eq - 1)) in
-            match set key value with Ok () -> () | Error message -> report (i + 1) message))
-    lines
+            match set t key value with Ok () -> () | Error message -> report (i + 1) message))
+    lines;
+  t
 
 let load () =
   match file () with

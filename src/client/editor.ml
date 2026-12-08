@@ -45,18 +45,21 @@ type t = {
   mutable drawn : string list;  (* the rows drawn last *)
   mutable drawn_row : int;  (* the cursor's row in them *)
   mutable final_rows : int;  (* the rows the phrase took when it was sent *)
+  vi : bool;
+  mutable command : bool;  (* vi's command mode, and not its insert mode *)
+  mutable pending : string;  (* the key a vi command started with and still waits on: d, c, y, g or r *)
 }
 
 type outcome = Continue | Submit of string | Interrupt | End_of_input | Clear_screen
 type result = Phrase of string | Interrupted | Eof
 
-let create ?(complete = fun ?directive:_ ?labels_of:_ _ -> []) ?(hint = fun _ -> []) history =
+let create ?(vi = false) ?(complete = fun ?directive:_ ?labels_of:_ _ -> []) ?(hint = fun _ -> []) history =
   {
     history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
     electric = None;
     kill = ""; menu = None; search = None; hint = []; hint_call = None;
     hints = Hashtbl.create 16; entry = -1; draft = ""; drawn = []; drawn_row = 0;
-    final_rows = 0;
+    final_rows = 0; vi; command = false; pending = "";
   }
 
 let text t = t.text
@@ -435,11 +438,199 @@ let in_search t s (key : Keys.t) =
       t.search <- None;
       normal t key
 
+(* vi's keys. Insert mode is the keys above, with ESC leaving it. Command
+   mode has the motions and the operators people's fingers know: no
+   counts, no registers, no visual mode. *)
+
+let blank c = c = ' ' || c = '\t' || c = '\n'
+
+(* vi's words: a run of what names are made of, or a run of anything else
+   that isn't a space. *)
+let word_class c = if blank c then 0 else if is_word c || c >= '\128' then 1 else 2
+
+let vi_next_word t i =
+  let n = length t in
+  let rec skip p i = if i < n && p t.text.[i] then skip p (i + 1) else i in
+  let i = if i < n then (let k = word_class t.text.[i] in skip (fun c -> k <> 0 && word_class c = k) i) else i in
+  skip blank i
+
+let vi_previous_word t i =
+  let rec skip p i = if i > 0 && p t.text.[i - 1] then skip p (i - 1) else i in
+  let i = skip blank i in
+  if i = 0 then 0 else (let k = word_class t.text.[i - 1] in skip (fun c -> word_class c = k) i)
+
+(* The last character of the word, the next one's when already there. *)
+let vi_word_last t i =
+  let n = length t in
+  let rec skip p i = if i < n && p t.text.[i] then skip p (i + 1) else i in
+  let i = skip blank (next t i) in
+  if i >= n then n
+  else (let k = word_class t.text.[i] in previous t (skip (fun c -> word_class c = k) i))
+
+let first_nonblank t i =
+  let start = line_start t i in
+  start + indentation t start
+
+(* In command mode the cursor is on a character, not after the last. *)
+let on_character t =
+  let stop = line_end t t.cursor in
+  if t.cursor = stop && stop > line_start t stop then t.cursor <- previous t stop
+
+(* Where a motion goes, and whether an operator takes the character there
+   too. *)
+let motion t (key : Keys.t) =
+  let within a b i = max a (min b i) in
+  let start = line_start t t.cursor and stop = line_end t t.cursor in
+  match key with
+  | Char "h" | Left | Backspace -> Some (within start stop (previous t t.cursor), false)
+  | Char ("l" | " ") | Right -> Some (within start stop (next t t.cursor), false)
+  | Char "w" -> Some (vi_next_word t t.cursor, false)
+  | Char "b" -> Some (vi_previous_word t t.cursor, false)
+  | Char "e" -> Some (vi_word_last t t.cursor, true)
+  | Char "0" | Home -> Some (start, false)
+  | Char "^" -> Some (first_nonblank t t.cursor, false)
+  | Char "$" | End -> Some (stop, false)
+  | Char "G" -> Some (length t, false)
+  | _ -> None
+
+let insert_mode t =
+  t.command <- false;
+  Continue
+
+(* The whole line the cursor is on, for dd, cc and yy. It's kept with a
+   line break at its end, which is how p knows to put it on a line of its
+   own. *)
+let line_wise t (operator : string) =
+  let start = line_start t t.cursor and stop = line_end t t.cursor in
+  t.kill <- String.sub t.text start (stop - start) ^ "\n";
+  match operator with
+  | "d" ->
+      (* With its line break: the one after it, or else the one before. *)
+      let from, upto =
+        if stop < length t then (start, stop + 1) else if start > 0 then (start - 1, stop) else (start, stop)
+      in
+      delete t from upto;
+      t.cursor <- first_nonblank t (min t.cursor (length t));
+      Continue
+  | "c" ->
+      let from = start + indentation t start in
+      delete t from stop;
+      t.cursor <- from;
+      insert_mode t
+  | _ -> Continue
+
+let operate t operator (target, inclusive) =
+  let from = min t.cursor target and upto = max t.cursor target in
+  let upto = if inclusive then next t upto else upto in
+  if from < upto then t.kill <- String.sub t.text from (upto - from);
+  match operator with
+  | "y" -> t.cursor <- from; Continue
+  | _ ->
+      delete t from upto;
+      t.cursor <- from;
+      if operator = "c" then insert_mode t else Continue
+
+let put t ~after =
+  if t.kill <> "" then
+    if t.kill.[String.length t.kill - 1] = '\n' then (
+      let lines = String.sub t.kill 0 (String.length t.kill - 1) in
+      if after then (
+        t.cursor <- line_end t t.cursor;
+        insert t ("\n" ^ lines);
+        t.cursor <- t.cursor - String.length lines)
+      else (
+        t.cursor <- line_start t t.cursor;
+        insert t t.kill;
+        t.cursor <- t.cursor - String.length t.kill);
+      t.cursor <- first_nonblank t t.cursor)
+    else (
+      if after && t.cursor < line_end t t.cursor then t.cursor <- next t t.cursor;
+      insert t t.kill;
+      t.cursor <- previous t t.cursor)
+
+let rec vi_command t (key : Keys.t) =
+  let pending = t.pending in
+  t.pending <- "";
+  let stop = line_end t t.cursor in
+  match (pending, key) with
+  | _, Escape -> Continue
+  | "r", Char c ->
+      if t.cursor < stop then (
+        remember t;
+        replace t t.cursor (next t t.cursor) c;
+        t.cursor <- previous t t.cursor);
+      Continue
+  | "g", Char "g" -> t.cursor <- 0; Continue
+  | ("d" | "c" | "y"), Char c when c = pending -> line_wise t pending
+  | ("d" | "c" | "y"), _ -> (
+      (* cw changes up to the end of the word, and leaves the space. *)
+      let word () =
+        let k = word_class t.text.[t.cursor] in
+        let rec skip i = if i < stop && word_class t.text.[i] = k then skip (i + 1) else i in
+        Some (skip t.cursor, false)
+      in
+      let target =
+        if pending = "c" && key = Char "w" && t.cursor < stop && not (blank t.text.[t.cursor]) then word ()
+        else
+          match motion t key with
+          (* The last word of a line goes without the line break. *)
+          | Some (target, _) when key = Char "w" && target > stop && t.cursor < stop -> Some (stop, false)
+          | target -> target
+      in
+      match target with Some target -> operate t pending target | None -> Continue)
+  | _, Char (("d" | "c" | "y" | "g" | "r") as c) -> t.pending <- c; Continue
+  | _, Char "i" -> insert_mode t
+  | _, Char "a" -> if t.cursor < stop then t.cursor <- next t t.cursor; insert_mode t
+  | _, Char "I" -> t.cursor <- first_nonblank t t.cursor; insert_mode t
+  | _, Char "A" -> t.cursor <- stop; insert_mode t
+  | _, Char "o" -> t.cursor <- stop; newline t; insert_mode t
+  | _, Char "O" ->
+      let start = line_start t t.cursor in
+      t.cursor <- start;
+      insert t "\n";
+      t.cursor <- start;
+      indent_line t start (Indent.line t.lexed start);
+      insert_mode t
+  | _, (Char "x" | Delete) -> kill t t.cursor (min stop (next t t.cursor)); Continue
+  | _, Char "X" -> kill t (max (line_start t t.cursor) (previous t t.cursor)) t.cursor; Continue
+  | _, Char "s" -> kill t t.cursor (min stop (next t t.cursor)); insert_mode t
+  | _, Char "D" -> kill t t.cursor stop; Continue
+  | _, Char "C" -> kill t t.cursor stop; insert_mode t
+  | _, Char "S" -> line_wise t "c"
+  | _, Char "p" -> put t ~after:true; Continue
+  | _, Char "P" -> put t ~after:false; Continue
+  | _, Char "u" -> normal t (Ctrl '_')
+  | _, Char "j" -> normal t Down
+  | _, Char "k" -> normal t Up
+  | _, Char "/" -> normal t (Ctrl 'r')
+  | _, (Char _ | Tab | Backtab | Paste _) -> (
+      match motion t key with
+      | Some (target, _) -> t.cursor <- target; Continue
+      | None -> Continue)
+  | _ -> (
+      match motion t key with
+      | Some (target, _) -> t.cursor <- target; Continue
+      | None -> normal t key)
+
+and vi t (key : Keys.t) =
+  if t.command then (
+    let outcome = vi_command t key in
+    if t.command then on_character t;
+    outcome)
+  else
+    match key with
+    | Escape ->
+        t.command <- true;
+        t.typing <- false;
+        if t.cursor > line_start t t.cursor then t.cursor <- previous t t.cursor;
+        Continue
+    | _ -> normal t key
+
 let feed t key =
   match (t.search, t.menu) with
   | Some s, _ -> in_search t s key
   | None, Some menu -> in_menu t menu key
-  | None, None -> normal t key
+  | None, None -> if t.vi then vi t key else normal t key
 
 (* What goes under the input when there's no menu: the type of the
    function being applied. Answers whether it changed. *)
@@ -591,6 +782,7 @@ let draw ?(final = false) t (term : Terminal.t) =
   if final then (
     go_to (now - 1);
     add "\r\n";
+    if t.vi then add "\027[0 q";
     t.final_rows <- List.length rows;
     t.drawn <- [];
     t.drawn_row <- 0)
@@ -598,6 +790,9 @@ let draw ?(final = false) t (term : Terminal.t) =
     go_to row;
     add "\r";
     if column > 0 then add (Printf.sprintf "\027[%dC" column);
+    (* The cursor's shape says which of vi's modes this is: a block for
+       commands, a bar for inserting. *)
+    if t.vi then add (if t.command then "\027[2 q" else "\027[6 q");
     t.drawn <- all;
     t.drawn_row <- row);
   add "\027[?25h";
@@ -625,6 +820,8 @@ let read t (term : Terminal.t) =
   t.hint <- [];
   t.hint_call <- None;
   t.entry <- -1;
+  t.command <- false;
+  t.pending <- "";
   t.drawn <- [];
   t.drawn_row <- 0;
   (* What a name means can change with every evaluation. *)

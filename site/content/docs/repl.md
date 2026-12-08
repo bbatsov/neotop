@@ -46,6 +46,35 @@ The keys are Emacs's, as in readline and in most shells.
 What you paste goes in as it is, line breaks included, and nothing gets
 sent until you press Enter.
 
+### vi keys
+
+With `keys = vi` in [the settings](#settings) the keys are vi's. You start
+in insert mode, where the keys above still work, and Escape takes you to
+command mode. The cursor is a bar while you insert and a block for
+commands.
+
+| Key | |
+|---|---|
+| h, l, the arrows | Back and forward a character |
+| j, k | Down and up a line, and through the history from the last and first lines |
+| w, b, e | To the next word, the start of this one and its end |
+| 0, ^, $ | To the start of the line, its first character and its end |
+| gg, G | To the start and the end of the input |
+| i, a, I, A | Insert here, after the cursor, at the start of the line and at its end |
+| o, O | Open a line under or above this one, indented |
+| x, X | Delete the character at the cursor, or the one before |
+| d, c, y and a motion | Delete, change or copy up to where the motion goes |
+| dd, cc, yy | The same for the whole line |
+| D, C | Delete or change the rest of the line |
+| s, S | Change the character, or the line |
+| r | Replace the character with the next one you type |
+| p, P | Put what was deleted or copied after or before the cursor |
+| u | Undo |
+| / | Search the history |
+
+Enter, TAB in insert mode, C-c, C-d and C-l do what they do with the
+Emacs keys. There are no counts, no registers and no visual mode.
+
 ## Indentation
 
 A new line starts where the code before it says it should: further in
@@ -216,11 +245,14 @@ line, and a line that starts with `#` is a comment:
 
 ```
 theme = tokyo-night
+keys = vi
 color.comment = #6b7089 italic
 ```
 
 A line neotop can't make sense of gets reported when the REPL starts, and
 the other lines still count.
+
+`keys` is `emacs`, which is the default, or `vi`. See [vi keys](#vi-keys).
 
 ### Themes
 

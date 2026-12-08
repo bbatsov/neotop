@@ -43,6 +43,5 @@ parser, type checker and printer.
   work.
 - utop's `UTop` module for settings and key bindings. An init file that
   uses it needs that taken out. `#typeof` and `-require` are there.
-- vi keys.
 - Windows.
 - OCaml versions other than 5.4.
