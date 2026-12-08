@@ -11,7 +11,13 @@
   {{- with try (resources.GetRemote .) }}
     {{- with .Err }}{{ warnidf "news-feed" "news: couldn't fetch the feed: %s" . }}
     {{- else with .Value }}
-      {{- $feed := . | transform.Unmarshal }}
+      {{- /* Under its own name, since a server may send the feed as plain
+             text, which can't be unmarshaled, and what comes may not be
+             a feed at all. */}}
+      {{- with try (resources.FromString "news/feed.xml" .Content | transform.Unmarshal) }}
+        {{- with .Err }}{{ warnidf "news-feed" "news: couldn't read the feed: %s" . }}
+        {{- else }}
+        {{- $feed := .Value }}
       {{- range $feed.entry }}
         {{- $cats := .category }}
         {{- if not (reflect.IsSlice $cats) }}{{ $cats = slice $cats }}{{ end }}
@@ -20,6 +26,8 @@
         {{- if in $terms site.Params.newsTag }}
           {{- $title := index .title "#text" | htmlUnescape | plainify }}
           {{- $items = $items | append (dict "date" (time.AsTime .published) "title" $title "url" (index .link "-href")) }}
+        {{- end }}
+      {{- end }}
         {{- end }}
       {{- end }}
     {{- end }}
