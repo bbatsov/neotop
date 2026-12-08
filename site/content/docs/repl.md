@@ -179,8 +179,12 @@ Escape or C-g to give up, and any other key to keep what it found.
 
 ## Options
 
-`neotop` takes the options of `ocaml` that it knows: `-I DIR` adds a
-directory to the search path, `-init FILE` loads that file in place of the
+`neotop` takes the common options of `ocaml`, and they mean what they
+mean there: `-I DIR`, `-open MODULE`, `-ppx COMMAND`, `-w LIST`,
+`-warn-error LIST`, `-rectypes`, `-principal`, `-strict-sequence`,
+`-strict-formats`, `-short-paths`, `-nolabels`, `-no-app-funct` and
+`-unsafe`. `-require PACKAGE` loads a findlib package before the first
+prompt, as it does for utop. `-init FILE` loads that file in place of the
 default init file and `-noinit` loads none. The default is the standard
 toplevel's: `.ocamlinit` in the current directory, then
 `$XDG_CONFIG_HOME/ocaml/init.ml`, then `~/.ocamlinit`.

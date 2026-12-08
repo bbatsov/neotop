@@ -94,6 +94,21 @@ let use_silently input =
   Capture.drain ();
   Capture.log (take ())
 
+(* -open, done as a phrase once the packages and the project are loaded,
+   so that it can name a module of theirs. Says whether it worked, having
+   said what's wrong. *)
+let open_modules modules =
+  let ok =
+    List.for_all
+      (fun m ->
+        try interruptibly (fun () -> Toploop.use_silently ppf (Toploop.String ("open " ^ m ^ ";;")))
+        with Sys.Break -> false | e -> report e; false)
+      modules
+  in
+  Capture.drain ();
+  Capture.log (take ());
+  ok
+
 let load_init_file which =
   let exists f = if Sys.file_exists f then Some f else None in
   let home f = Option.bind (Sys.getenv_opt "HOME") (fun h -> exists (Filename.concat h f)) in
@@ -145,6 +160,28 @@ let location_of name exn =
           column = start.pos_cnum - start.pos_bol;
         }
   | _ | (exception _) -> None
+
+(* Loads findlib packages, as #require would. Says whether it worked. *)
+let require packages =
+  packages = []
+  ||
+  (* Without what #require says about every directory and file. *)
+  let log = !Topfind.log in
+  Topfind.log := ignore;
+  Fun.protect ~finally:(fun () -> Topfind.log := log) @@ fun () ->
+  try
+    interruptibly (fun () -> Topfind.load_deeply packages);
+    true
+  with
+  | Sys.Break -> false
+  | Fl_package_base.No_such_package (package, _) ->
+      Capture.log (Printf.sprintf "neotop-server: there's no package %s\n" package);
+      false
+  | e ->
+      report e;
+      Capture.drain ();
+      Capture.log (take ());
+      false
 
 let eval ?(name = toplevel_name) ~on_value ~on_error code =
   let failed_at = ref None in

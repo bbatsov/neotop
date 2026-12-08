@@ -39,10 +39,10 @@ parser, type checker and printer.
 
 ## What isn't there yet
 
-- Most of `ocaml`'s flags. `-I`, `-init` and `-noinit` work, and `-open`,
-  `-ppx`, `-w` and the others don't yet.
-- utop's `#typeof`, and its `UTop` module for settings and key bindings.
-  An init file that uses those needs them taken out.
+- The rarer ones of `ocaml`'s flags. [The common ones](../repl/#options)
+  work.
+- utop's `UTop` module for settings and key bindings. An init file that
+  uses it needs that taken out. `#typeof` and `-require` are there.
 - vi keys, settings and color themes.
 - Windows.
 - OCaml versions other than 5.4.

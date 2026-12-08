@@ -27,6 +27,14 @@ val clear_interrupt : unit -> unit
 (** Forgets an interrupt that came for nothing. Whoever starts an
     evaluation calls it first. *)
 
+val require : string list -> bool
+(** Loads findlib packages, as [#require] would, and says whether that
+    worked. What went wrong goes to the log. *)
+
+val open_modules : string list -> bool
+(** Opens modules, as [-open] does, and says whether that worked. What went
+    wrong goes to the log. *)
+
 val toplevel_name : string
 (** The file name in the locations of what was typed at the toplevel. *)
 

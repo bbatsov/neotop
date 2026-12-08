@@ -19,9 +19,9 @@ directory, where nREPL clients look for it. The file goes away when the
 server stops. Ctrl-C stops the evaluation that's running, and stops the
 server when nothing is.
 
-The server takes the REPL's options: `--dune` loads the dune project's
-libraries, and `-I`, `-init` and `-noinit` mean what they mean for
-`ocaml`.
+The server takes [the REPL's options](../repl/#options): `--dune` loads
+the dune project's libraries, `-require` a findlib package, and `ocaml`'s
+own mean what they mean for `ocaml`.
 
 Everyone on a server shares one toplevel, so a definition one client makes
 the others see. That includes `#quit;;`, which ends the server for

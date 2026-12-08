@@ -15,4 +15,4 @@ val eldoc : given:string list -> label:string option -> string -> (string * Neot
     what isn't a function. *)
 
 val add_directive : unit -> unit
-(** Adds [#doc], which prints that for a name. *)
+(** Adds [#doc], which prints that for a name, and utop's [#typeof]. *)

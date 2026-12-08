@@ -387,6 +387,24 @@ let () =
   check "#quit ends the server"
     (match eval ~client:server.client "#quit;;" with exception Client.Closed -> true | _ -> false);
   ignore (Launch.stop server);
+  (* ocaml's flags, and -require. *)
+  let server =
+    start [ "-noinit"; "-open"; "Printf"; "-open"; "Str"; "-require"; "str"; "-rectypes"; "-w"; "+a-70"; "-warn-error"; "+27" ]
+  in
+  let flagged = eval ~client:server.client in
+  check "-open opens a module" ((flagged "sprintf \"%d\" 1").values = [ "- : string = \"1\"\n" ]);
+  check "-require loads a package, and says nothing about it"
+    (let r = flagged "Str.string_match (Str.regexp \"a\") \"a\" 0" in
+     r.values = [ "- : bool = true\n" ] && r.out = "" && r.err = "");
+  check "-open can name a module of a package that -require loads"
+    ((flagged "string_match (regexp \"a\") \"a\" 0").values = [ "- : bool = true\n" ]);
+  check "-rectypes allows recursive types" ((flagged "fun x -> x x").status = Ok);
+  check "-w and -warn-error set the warnings"
+    (let r = flagged "let f x = 1" in
+     r.status = Failed && contains ~sub:"unused variable x" r.err);
+  check "#typeof prints a signature, as in utop"
+    ((flagged "#typeof \"List.map\"").out = "val map : ('a -> 'b) -> 'a list -> 'b list\n");
+  ignore (Launch.stop server);
   let server = start [ "-noinit" ] in
   (try ignore (eval ~client:server.client "exit 3;;") with Client.Closed -> ());
   check "the server's exit status is the code's" (Launch.stop server = 3);

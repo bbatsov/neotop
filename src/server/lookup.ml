@@ -302,17 +302,21 @@ let eldoc ~given ~label sym =
           @ match active with Some i -> [ ("active", Bencode.Int i) ] | None -> [])
 
 (* #doc, a directive of our own: what [lookup] knows, for someone at the
-   toplevel. *)
+   toplevel. And #typeof, which is utop's: the signature alone, of a name
+   in a string. *)
 let add_directive () =
-  let show lid =
-    let name = String.concat "." (Longident.flatten lid) in
+  let show ~doc name =
     match lookup name with
     | None -> Printf.printf "Nothing known about %s.\n%!" name
     | Some info ->
         let field key = Bencode.dict_get_str key info in
         Option.iter print_endline (field "sig");
-        Option.iter (fun doc -> Printf.printf "\n%s\n" (String.trim doc)) (field "doc");
+        if doc then Option.iter (fun doc -> Printf.printf "\n%s\n" (String.trim doc)) (field "doc");
         flush stdout
   in
-  Toploop.add_directive "doc" (Toploop.Directive_ident show)
-    { section = "Environment queries"; doc = "Print the signature and the documentation of a name." }
+  Toploop.add_directive "doc"
+    (Toploop.Directive_ident (fun lid -> show ~doc:true (String.concat "." (Longident.flatten lid))))
+    { section = "Environment queries"; doc = "Print the signature and the documentation of a name." };
+  Toploop.add_directive "typeof"
+    (Toploop.Directive_string (fun name -> show ~doc:false (String.trim name)))
+    { section = "Environment queries"; doc = "Print the signature of the name in a string, as in utop." }

@@ -19,8 +19,13 @@ Options:
   -p, --port PORT      the server to talk to, or for server to listen on
   --format text|json   how the commands print, text by default
   --timeout SECONDS    interrupt an evaluation that takes longer
-  -I DIR, -init FILE, -noinit   as for ocaml, for the REPL and server
   --dune               load the dune project's libraries, as dune utop does
+  -require PACKAGE     load a findlib package, as #require does
+
+And of ocaml's own, for the REPL and server:
+  -I DIR, -init FILE, -noinit, -open MODULE, -ppx COMMAND, -w LIST,
+  -warn-error LIST, -rectypes, -principal, -strict-sequence, -strict-formats,
+  -short-paths, -nolabels, -no-app-funct, -unsafe
   --version, --help
 
 Exit status: 0, 1 when the code failed or nothing was found, 2 for a bad
@@ -52,11 +57,16 @@ let parse argv =
     | "--timeout" :: n :: rest ->
         o.timeout <- Some (number "--timeout" float_of_string_opt n);
         go rest
-    | (("-I" | "-init") as flag) :: value :: rest ->
+    | (("-I" | "-init" | "-open" | "-ppx" | "-w" | "-warn-error" | "-require") as flag) :: value :: rest ->
         o.server_args <- value :: flag :: o.server_args;
         go rest
-    | (("-noinit" | "--dune") as flag) :: rest -> o.server_args <- flag :: o.server_args; go rest
-    | ("-p" | "--port" | "--timeout" | "-I" | "-init") :: [] -> bad_usage "missing value for the last option"
+    | (( "-noinit" | "--dune" | "-rectypes" | "-principal" | "-strict-sequence" | "-strict-formats"
+       | "-short-paths" | "-nolabels" | "-no-app-funct" | "-unsafe" ) as flag)
+      :: rest ->
+        o.server_args <- flag :: o.server_args;
+        go rest
+    | ("-p" | "--port" | "--timeout" | "-I" | "-init" | "-open" | "-ppx" | "-w" | "-warn-error" | "-require") :: [] ->
+        bad_usage "missing value for the last option"
     | ("--help" | "-help" | "-h") :: _ -> print_endline usage; exit 0
     | ("--version" | "-version") :: _ ->
         Printf.printf "neotop %s\n" Version.neotop;

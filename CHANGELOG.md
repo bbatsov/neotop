@@ -28,3 +28,7 @@
   `ocaml/eldoc` op.
 - TAB after a `~` or a `?` completes the labels of the function being
   applied.
+- The common `ocaml` flags: `-open`, `-ppx`, `-w`, `-warn-error`,
+  `-rectypes`, `-principal`, `-strict-sequence`, `-strict-formats`,
+  `-short-paths`, `-nolabels`, `-no-app-funct` and `-unsafe`.
+- utop's `-require` and `#typeof`.

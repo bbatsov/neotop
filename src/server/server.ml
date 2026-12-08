@@ -337,6 +337,8 @@ let main () =
   let include_dirs = ref [] in
   let init = ref `Default in
   let dune = ref false in
+  let requires = ref [] and opens = ref [] in
+  let warnings ~error spec = ignore (Warnings.parse_options error spec) in
   let spec =
     Arg.align
       [
@@ -349,6 +351,23 @@ let main () =
         ("-init", Arg.String (fun f -> init := `File f), "FILE Load FILE instead of the default init file");
         ("-noinit", Arg.Unit (fun () -> init := `None), " Don't load an init file");
         ("--dune", Arg.Set dune, " Load the libraries of the dune project in this directory");
+        ( "-require",
+          Arg.String (fun p -> requires := p :: !requires),
+          "PACKAGE Load a findlib package, as #require does" );
+        ( "-open",
+          Arg.String (fun m -> opens := m :: !opens),
+          "MODULE Open MODULE before anything else" );
+        ("-ppx", Arg.String (fun c -> Clflags.all_ppx := !Clflags.all_ppx @ [ c ]), "COMMAND Pipe phrases through a preprocessor");
+        ("-w", Arg.String (warnings ~error:false), "LIST Enable or disable warnings");
+        ("-warn-error", Arg.String (warnings ~error:true), "LIST Turn warnings into errors");
+        ("-rectypes", Arg.Set Clflags.recursive_types, " Allow arbitrary recursive types");
+        ("-principal", Arg.Set Clflags.principal, " Check that types are principal");
+        ("-strict-sequence", Arg.Set Clflags.strict_sequence, " The left of a sequence has to be unit");
+        ("-strict-formats", Arg.Set Clflags.strict_formats, " Reject legacy format strings");
+        ("-short-paths", Arg.Clear Clflags.real_paths, " Shorten paths in types");
+        ("-nolabels", Arg.Set Clflags.classic, " Ignore labels that aren't optional");
+        ("-no-app-funct", Arg.Clear Clflags.applicative_functors, " Deactivate applicative functors");
+        ("-unsafe", Arg.Set Clflags.unsafe, " Don't check the bounds of arrays and strings");
         ( "-version",
           Arg.Unit
             (fun () ->
@@ -386,9 +405,11 @@ let main () =
   ignore (Thread.sigmask Unix.SIG_UNBLOCK signals);
   Evaluator.init ~include_dirs:(List.rev !include_dirs);
   Lookup.add_directive ();
+  if not (Evaluator.require (List.rev !requires)) then exit 1;
   if !dune && not (Evaluator.load_dune_project ()) then (
     Capture.log "neotop-server: dune couldn't load the project\n";
     exit 1);
+  if not (Evaluator.open_modules (List.rev !opens)) then exit 1;
   Option.iter
     (fun (_, port) ->
       if !port_file then write_port_file port;

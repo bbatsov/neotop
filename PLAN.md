@@ -55,8 +55,8 @@ neotop has to fit in that line-up:
   `dune utop` does, through `dune ocaml top`. It's never done unasked:
   building can be slow and can fail, and `ocaml` doesn't do it.
 - `#quit` ends the toplevel, a server several clients share included.
-- neotop's own extras are directives too (`#doc`, `#type`), not a second
-  command language. utop's `#typeof` is there as an alias.
+- neotop's own extras are directives too (`#doc`), not a second command
+  language. utop's `#typeof` and `-require` are there.
 
 What differs on purpose: Ctrl-C always gets you your prompt back, output
 from a remote evaluation doesn't garble the line you're typing, and there's
@@ -382,9 +382,8 @@ Still to do:
 
 - For the editor: settings and themes; C-x C-e;
   output from other clients above the prompt.
-- The `ocaml` flags beyond `-I`, `-init` and `-noinit`, `neotop ports`,
-  `--max-output`.
-- `#type`, and the rest of the `ocaml/` ops.
+- `neotop ports`, `--max-output`.
+- The rest of the `ocaml/` ops.
 
 0.2: structured errors and outcomes on the wire, named sessions for the
 CLI, an Emacs client (neocaml has the REPL integration to build on),
