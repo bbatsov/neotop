@@ -166,8 +166,27 @@ come along.
 {{< cast "dune" >}}
 
 It never happens by itself: a build can be slow and can fail, and `ocaml`
-doesn't do it either. A toplevel keeps the code it loaded, so after
-changing a library start `neotop --dune` again.
+doesn't do it either.
+
+After you change a library, `#reload;;` builds the project and loads its
+libraries again, in the toplevel you have:
+
+```
+# Coffee.price Coffee.Espresso;;
+- : float = 2.5
+# #reload;;
+# Coffee.price Coffee.Espresso;;
+- : float = 2.75
+```
+
+If the build fails you get dune's errors, and what was loaded stays as it
+was. `#reload` also works in a toplevel that wasn't started with `--dune`.
+
+Keep in mind that it's the libraries that are new, and not what you made
+from them. A function you defined at the prompt keeps calling the code it
+was compiled against, and a value of a type you've changed since is no
+longer a value of that type, whatever the toplevel says. Define those
+again, or start a fresh `neotop --dune` when a type changed in a big way.
 
 ## History
 

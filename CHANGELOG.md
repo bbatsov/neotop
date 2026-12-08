@@ -32,3 +32,5 @@
   `-rectypes`, `-principal`, `-strict-sequence`, `-strict-formats`,
   `-short-paths`, `-nolabels`, `-no-app-funct` and `-unsafe`.
 - utop's `-require` and `#typeof`.
+- `#reload` and `neotop reload` build the dune project and load its
+  libraries again, in the toplevel that's running.

@@ -24,8 +24,10 @@ neotop server --dune    # with the dune project's libraries built and loaded
 ```
 
 It prints its `nrepl://` URL once it's up and writes the port file the
-other commands find. With `--dune`, start it again after changing a
-library: a running toplevel keeps the code it loaded.
+other commands find. After changing a library of the project, run
+`neotop reload`: it builds the project and loads the libraries again. It
+prints dune's errors and exits with 1 when the build fails. Values made
+before a type changed don't fit the new type, so make those again.
 
 ## Evaluating
 
@@ -64,8 +66,7 @@ neotop load src/parser.ml
 
 evaluates the file's phrases in the toplevel, as `#use` would. Its
 definitions are at the top level after that, not in a `Parser` module. For
-a file that's part of a dune library, restart the server with `--dune`
-instead.
+a file that's part of a dune library, use `neotop reload` instead.
 
 ## Looking things up
 

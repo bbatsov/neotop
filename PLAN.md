@@ -306,6 +306,14 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   they depend on. Gotcha: that includes libraries the server links itself,
   like unix, and loading those again would give the toplevel a second copy
   of them, so their `#load` lines get dropped.
+- Loading a rebuilt `.cma` over the old one works for a change that keeps
+  the interface (OCaml 5.4). With another interface `#load` fails with
+  "The files ... disagree over interface", until `Env.reset_cache ()` has
+  made the toplevel forget the `.cmi` it read. That's all `#reload` does
+  before it runs what `dune ocaml top` prints again. Gotcha: what the
+  toplevel already made keeps the old code, and values of a type that
+  changed keep their old shape under the new type, which isn't sound.
+  Nothing checks for that.
 - Gotcha: swapping `Toploop.toplevel_env` between evaluations isolates the
   typing environment but not the values. See Sessions.
 - Gotcha: `Location` puts a blank line before every message after the
@@ -375,6 +383,8 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   Linux and macOS.
 - `--dune`, for the REPL and the server: the libraries of the dune project
   in the current directory, built and loaded, as `dune utop` does.
+- `#reload` and `neotop reload`: the dune project's libraries again, after
+  a change.
 - `#doc`, and doc comments from `.cmti` files, from `.cmt` files for units
   without an interface, and from the phrase for what the toplevel defined.
 
@@ -389,8 +399,8 @@ Still to do:
 CLI, an Emacs client (neocaml has the REPL integration to build on),
 attaching to a server on another host.
 
-Later: MCP, vi keys, a pty for the server, a process per session, reloading
-a dune project's libraries after a build, an inspector for values.
+Later: MCP, vi keys, a pty for the server, a process per session, an
+inspector for values.
 
 ## Open questions
 

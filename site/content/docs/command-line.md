@@ -56,6 +56,16 @@ definitions are at the top level after that, not in a `Parser` module. The
 command sends the file's contents, so the server doesn't have to see the
 same file system.
 
+For a file that belongs to a library of a dune project, there's
+
+```shell
+neotop reload
+```
+
+which builds the project and loads its libraries again, as
+[`#reload`](../repl/#dune-projects) does at the prompt. When the build
+fails it prints dune's errors and exits with 1.
+
 ## Looking things up
 
 ```shell

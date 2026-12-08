@@ -12,6 +12,7 @@ Commands, which talk to the server .nrepl-port names:
   type EXPR            the type of an expression, without evaluating it
   doc NAME             the signature, doc comment and location of a name
   complete PREFIX      what PREFIX completes to
+  reload               build the dune project and load its libraries again
   interrupt            stop the evaluation that's running
   server               start a server that stays up, and write .nrepl-port
 
@@ -146,6 +147,10 @@ let load o =
       Printf.eprintf "neotop: %s\n" message;
       1
 
+let reload o =
+  if o.args <> [] then bad_usage "reload takes no arguments";
+  evaluate o "eval" [ ("code", Bencode.Str "#reload;;") ]
+
 let type_of o =
   let code = one_arg o "an expression" in
   let r = Client.ask (connect o) "ocaml/type-of" [ ("code", Bencode.Str code) ] in
@@ -224,7 +229,7 @@ let repl o =
 let commands =
   [
     ("eval", eval); ("load", load); ("type", type_of); ("doc", doc);
-    ("complete", complete); ("interrupt", interrupt); ("server", server);
+    ("complete", complete); ("reload", reload); ("interrupt", interrupt); ("server", server);
   ]
 
 let main () =

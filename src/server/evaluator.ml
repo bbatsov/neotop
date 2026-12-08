@@ -43,8 +43,15 @@ let print env pp x =
   Format.pp_print_flush f ();
   Buffer.contents b
 
+(* What #reload fails with: an error of its own, so that the evaluation
+   counts as failed. dune has said what's wrong by then. *)
+exception Reload_failed
+
 let report exn =
-  try Location.report_exception ppf exn
+  try
+    match exn with
+    | Reload_failed -> Format.fprintf ppf "Error: dune couldn't build the project.@."
+    | _ -> Location.report_exception ppf exn
   with _ -> Format.fprintf ppf "Exception: %s@." (Printexc.to_string exn)
 
 let init ~include_dirs =
@@ -136,6 +143,9 @@ let load_dune_project () =
   let directives = In_channel.input_lines ch in
   match Unix.close_process_in ch with
   | Unix.WEXITED 0 ->
+      (* A library that's loaded again may have another interface by now,
+         and the toplevel would hold the one it read against it. *)
+      Env.reset_cache ();
       let wanted line =
         not
           (String.starts_with ~prefix:"#load" line
@@ -144,6 +154,14 @@ let load_dune_project () =
       use_silently (Toploop.String (String.concat "\n" (List.filter wanted directives)));
       true
   | _ -> false
+
+let () =
+  Toploop.add_directive "reload"
+    (Toploop.Directive_none (fun () -> if not (load_dune_project ()) then raise Reload_failed))
+    {
+      section = "Loading code";
+      doc = "Build the dune project in this directory and load its libraries, again after a change.";
+    }
 
 type location = { start : int; stop : int; line : int; column : int }
 

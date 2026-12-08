@@ -13,7 +13,8 @@ val load_init_file : [ `Default | `File of string | `None ] -> unit
 val load_dune_project : unit -> bool
 (** Builds the libraries of the dune project in the current directory and
     loads them, as [dune utop] does: what [dune ocaml top] prints, run.
-    False when dune couldn't, having said why on standard error. *)
+    False when dune couldn't, having said why on standard error. [#reload]
+    does it again, for the libraries as they are by then. *)
 
 val attributes : (string, Parsetree.attributes) Hashtbl.t
 (** The attributes of the values that phrases bound, by name. *)

@@ -40,7 +40,8 @@ let () =
   Unix.putenv "OCAMLPATH" path
 
 let server =
-  Unix.putenv "NEOTOP_SERVER" Sys.argv.(1);
+  (* Whole, for the test that starts a server from another directory. *)
+  Unix.putenv "NEOTOP_SERVER" (Filename.concat (Sys.getcwd ()) Sys.argv.(1));
   start [ "-noinit" ]
 
 let client = server.client
@@ -386,6 +387,34 @@ let () =
   let server = start [ "-noinit" ] in
   check "#quit ends the server"
     (match eval ~client:server.client "#quit;;" with exception Client.Closed -> true | _ -> false);
+  ignore (Launch.stop server);
+  (* A dune project, loaded and loaded again after it changed. *)
+  let project = Filename.temp_dir "neotop" "project" in
+  let write name text = Out_channel.with_open_text (Filename.concat project name) (fun ch -> output_string ch text) in
+  write "dune-project" "(lang dune 3.0)\n";
+  write "dune" "(library (name shop))\n";
+  write "shop.ml" "type drink = Tea\nlet price = function Tea -> 2\n";
+  let home = Sys.getcwd () in
+  Sys.chdir project;
+  (* The tests run inside dune, and this one is a build of its own. *)
+  Unix.putenv "INSIDE_DUNE" "";
+  Unix.putenv "DUNE_ROOT" project;
+  let server = start [ "-noinit" ] in
+  Sys.chdir home;
+  let dune = eval ~client:server.client in
+  check "#reload builds a dune project and loads it"
+    ((dune "#reload").status = Ok && (dune "Shop.price Shop.Tea").values = [ "- : int = 2\n" ]);
+  write "shop.ml" "type drink = Tea | Mate\nlet price = function Tea -> 3 | Mate -> 4\n";
+  check "and again after it changed, new types included"
+    ((dune "#reload").status = Ok
+    && (dune "Shop.price Shop.Tea, Shop.price Shop.Mate").values = [ "- : int * int = (3, 4)\n" ]);
+  write "shop.ml" "let price = \n";
+  check "a build that fails is an error, and what was loaded stays"
+    (let r = dune "#reload" in
+     r.status = Failed
+     && contains ~sub:"shop.ml" r.err
+     && contains ~sub:"dune couldn't build the project" r.err
+     && (dune "Shop.price Shop.Mate").values = [ "- : int = 4\n" ]);
   ignore (Launch.stop server);
   (* ocaml's flags, and -require. *)
   let server =
