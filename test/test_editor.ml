@@ -74,6 +74,8 @@ let () =
   let colors = !Theme.colors in
   Theme.colors := true;
   check_string "highlighting" ~expected:"\027[35mlet\027[0m x = \027[36m1\027[0m" (Theme.highlight "let x = 1");
+  check_string "a value's modules are colored as modules"
+    ~expected:"\027[33mList\027[0m.map \027[33mA.B\027[0m.c r.f" (Theme.highlight "List.map A.B.c r.f");
   Theme.colors := false;
   check_string "and none of it" ~expected:"let x = 1" (Theme.highlight "let x = 1");
   Theme.colors := colors

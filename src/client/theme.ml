@@ -52,7 +52,13 @@ let of_kind : Lexer.kind -> style = function
 let styles (lexed : Lexer.t) =
   let styles = Array.make (String.length lexed.source) Plain in
   List.iter
-    (fun (t : Lexer.token) -> Array.fill styles t.start (t.stop - t.start) (of_kind t.kind))
+    (fun (t : Lexer.token) ->
+      Array.fill styles t.start (t.stop - t.start) (of_kind t.kind);
+      (* The modules that qualify a value look like modules anywhere. *)
+      if t.kind = Lident then
+        match String.rindex_from_opt lexed.source (t.stop - 1) '.' with
+        | Some dot when dot > t.start -> Array.fill styles t.start (dot - t.start) Constructor
+        | _ -> ())
     lexed.tokens;
   styles
 
