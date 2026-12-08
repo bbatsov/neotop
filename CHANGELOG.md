@@ -20,3 +20,6 @@
   the whole phrase again.
 - An error's `err` response carries an `ocaml/location`, and the REPL
   underlines the part of the phrase the error is in.
+- The REPL draws the input again when the window changes size, and only
+  writes the rows that changed on a key.
+- A line after one that was indented by hand starts under it.

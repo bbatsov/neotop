@@ -64,7 +64,9 @@ and the same goes for a `let` or a `type` that starts the next definition.
 
 It goes by the tokens and doesn't parse the code, so it gets the common
 shapes right and some others wrong. TAB at the start of a line indents it
-a step further and Shift-TAB a step back, when you know better. M-q
+a step further and Shift-TAB a step back, when you know better, and the
+lines after one you moved follow it, which is how the rest of a long
+application gets under its first argument. M-q
 indents the whole phrase again, which helps after pasting code or moving
 it around. The lines of a string or a comment are never touched.
 

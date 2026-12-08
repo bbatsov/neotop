@@ -38,7 +38,8 @@ type t = {
   hints : (string, string option) Hashtbl.t;
   mutable entry : int;  (* the history entry being shown, -1 for none *)
   mutable draft : string;
-  mutable drawn_row : int;  (* the cursor's row in what was drawn last *)
+  mutable drawn : string list;  (* the rows drawn last *)
+  mutable drawn_row : int;  (* the cursor's row in them *)
   mutable final_rows : int;  (* the rows the phrase took when it was sent *)
 }
 
@@ -50,7 +51,7 @@ let create ?(complete = fun ?directive:_ _ -> []) ?(hint = fun _ -> None) histor
     history; complete; hint_for = hint; text = ""; lexed = Lexer.lex ""; cursor = 0; undo = []; typing = false;
     electric = None;
     kill = ""; menu = None; search = None; hint = ""; hint_name = None;
-    hints = Hashtbl.create 16; entry = -1; draft = ""; drawn_row = 0;
+    hints = Hashtbl.create 16; entry = -1; draft = ""; drawn = []; drawn_row = 0;
     final_rows = 0;
   }
 
@@ -166,10 +167,17 @@ let indent_line t start n =
       cursor
   else if t.cursor < start + n then t.cursor <- start + n
 
-(* A new line starts where the code before it says it should. *)
+(* A new line starts where the code before it says it should. When the
+   line before was moved from where it belonged, as the rest of a long
+   application is, and nothing opened or closed on it, the new one goes
+   under it. *)
 let newline t =
+  let before = line_start t t.cursor in
+  let moved = indentation t before - Indent.line t.lexed before in
   insert t "\n";
-  indent_line t t.cursor (Indent.line t.lexed t.cursor)
+  let want = Indent.line t.lexed t.cursor in
+  let follows = String.trim (String.sub t.text before (t.cursor - before)) <> "" && want = indentation t before - moved in
+  indent_line t t.cursor (if follows then want + moved else want)
 
 (* The words that close something or start a definition, and so may
    belong further left than where their line was started: typing one
@@ -528,22 +536,45 @@ let draw ?(final = false) t (term : Terminal.t) =
   let top = max 0 (min row (total - room)) in
   let rows = List.filteri (fun i _ -> i >= top && i < top + room) rows in
   let row = row - top in
+  let all = rows @ extra in
   let out = Buffer.create 1024 in
-  let move n code = if n > 0 then Buffer.add_string out (Printf.sprintf "\027[%d%c" n code) in
-  Buffer.add_string out "\027[?25l";
-  move t.drawn_row 'A';
-  Buffer.add_string out "\r\027[J";
-  Buffer.add_string out (String.concat "\r\n" (rows @ extra));
+  let add = Buffer.add_string out in
+  let at = ref t.drawn_row in
+  let go_to target =
+    if target > !at then add (Printf.sprintf "\027[%dB" (target - !at))
+    else if target < !at then add (Printf.sprintf "\027[%dA" (!at - target));
+    at := target
+  in
+  (* Only the rows from the first one that changed get written, which is
+     often just the one being typed on. *)
+  let rec same i = function a :: x, b :: y when a = b -> same (i + 1) (x, y) | _ -> i in
+  let first = same 0 (t.drawn, all) in
+  let before = List.length t.drawn and now = List.length all in
+  let changed = List.filteri (fun i _ -> i >= first) all in
+  add "\027[?25l";
+  if first < before || before = 0 then (
+    go_to first;
+    add "\r\027[J";
+    add (String.concat "\r\n" changed))
+  else if first < now then (
+    (* More rows under the ones that are there. *)
+    go_to (before - 1);
+    add "\r\n";
+    add (String.concat "\r\n" changed));
+  if first < before || first < now || before = 0 then at := if first < now then now - 1 else first;
   if final then (
-    Buffer.add_string out "\r\n";
+    go_to (now - 1);
+    add "\r\n";
     t.final_rows <- List.length rows;
+    t.drawn <- [];
     t.drawn_row <- 0)
   else (
-    move (List.length rows + List.length extra - 1 - row) 'A';
-    Buffer.add_char out '\r';
-    move column 'C';
+    go_to row;
+    add "\r";
+    if column > 0 then add (Printf.sprintf "\027[%dC" column);
+    t.drawn <- all;
     t.drawn_row <- row);
-  Buffer.add_string out "\027[?25h";
+  add "\027[?25h";
   term.output (Buffer.contents out)
 
 (* Draws the phrase that was just sent again, over itself, with the part
@@ -568,6 +599,7 @@ let read t (term : Terminal.t) =
   t.hint <- "";
   t.hint_name <- None;
   t.entry <- -1;
+  t.drawn <- [];
   t.drawn_row <- 0;
   (* What a name means can change with every evaluation. *)
   Hashtbl.reset t.hints;
@@ -581,10 +613,20 @@ let read t (term : Terminal.t) =
     if not (term.ready 0.) then (
       draw t term;
       if (not (term.ready 0.1)) && refresh_hint t then draw t term);
+    (* A window that changed size while nothing was typed gets the input
+       drawn for the new one. *)
+    let rec wait () =
+      if (not (term.ready (-1.))) && term.resized () then (
+        t.drawn <- [];
+        draw t term;
+        wait ())
+    in
+    wait ();
     match feed t (Keys.decode term.input) with
     | Continue -> loop ()
     | Clear_screen ->
         term.output "\027[H\027[2J";
+        t.drawn <- [];
         t.drawn_row <- 0;
         loop ()
     | Submit phrase ->

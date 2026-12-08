@@ -200,6 +200,9 @@ let repl o =
       Repl.run (connect o);
       0
   | None -> (
+      (* A build can take a while, with nothing to show for it. *)
+      if List.mem "--dune" o.server_args && Unix.isatty Unix.stdout then
+        print_endline (Theme.paint Theme.Faint "Building and loading the dune project...");
       match Launch.start (List.rev o.server_args) with
       | Error message ->
           Printf.eprintf "neotop: %s\n" message;

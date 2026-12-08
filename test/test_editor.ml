@@ -190,6 +190,7 @@ module Screen = struct
             let count = Option.value ~default:1 (int_of_string_opt (String.sub s (i + 2) (stop - i - 2))) in
             (match s.[stop] with
             | 'A' -> t.row <- max 0 (t.row - count)
+            | 'B' -> t.row <- t.row + count
             | 'C' -> t.column <- min (t.columns - 1) (t.column + count)
             | 'H' ->
                 t.row <- 0;
@@ -228,7 +229,7 @@ module Screen = struct
 
   let terminal ?(typed = "") t : Terminal.t =
     let input, ready = input_of typed in
-    { input; ready; output = write t; size = (fun () -> (10, t.columns)) }
+    { input; ready; output = write t; size = (fun () -> (10, t.columns)); resized = (fun () -> false) }
 end
 
 (* The editor *)
@@ -272,6 +273,10 @@ let () =
   check_string "a definition after another starts where that one did"
     ~expected:"module M = struct\n  let x = 1\n  let y = 2\n  type t" (typed "module M = struct\rlet x = 1\rlet y = 2\rtype t");
   check_string "end goes under what it ends" ~expected:"module M = struct\n  let x = 1\nend" (typed "module M = struct\rlet x = 1\rend");
+  check_string "a line moved by hand takes the next one with it" ~expected:"let x =\n  f a\n    b\n    c"
+    (typed "let x =\rf a\r\tb\rc");
+  check_string "until something opens on it" ~expected:"let x =\n  f a\n    (b,\n     c"
+    (typed "let x =\rf a\r\t(b,\rc");
   check_string "a line broken in two has both parts in place" ~expected:"let f x =\n  x"
     (typed "let f x =x\027[D\n");
   check_string "M-q indents the phrase again" ~expected:"let f x =\n  if x then\n    1\n  else\n    2"
@@ -358,6 +363,38 @@ let () =
   check "the end of the input" (read "\x04" = (Editor.Eof, [ "#" ]));
   check "a terminal that went away" (read "" = (Editor.Eof, [ "#" ]));
   check "shorter text leaves nothing of the longer" (read "a\rb\rc\x7f\x7f\x7f\x7f;;\r" = (Editor.Phrase "a;;", [ "# a;;" ]));
+  (* Only what changed gets written. *)
+  let e = editor () and screen = Screen.create 40 and written = Buffer.create 256 in
+  let term = Screen.terminal screen in
+  let term = { term with output = (fun s -> Buffer.add_string written s; term.output s) } in
+  ignore (feed e "let x =\r1");
+  Editor.draw e term;
+  Buffer.clear written;
+  ignore (feed e "2");
+  Editor.draw e term;
+  check "a key writes its row and not the ones above it"
+    (contains ~sub:"12" (Buffer.contents written) && not (contains ~sub:"let" (Buffer.contents written)));
+  check "and the screen has it all" (Screen.lines screen = [ "# let x ="; "    12" ] && (screen.row, screen.column) = (1, 6));
+  ignore (feed e "\027[A\005\x7f");
+  Editor.draw e term;
+  check "a change further up draws from there"
+    (Screen.lines screen = [ "# let x"; "    12" ] && (screen.row, screen.column) = (0, 8));
+  Buffer.clear written;
+  Editor.draw e term;
+  check "nothing new writes no rows" (not (contains ~sub:"let" (Buffer.contents written)));
+  (* A window that changes size gets the input drawn again for it. *)
+  let columns = ref 40 and resized = ref true in
+  let screen = Screen.create 40 in
+  let term = Screen.terminal ~typed:"abcdefghijkl" screen in
+  let term =
+    {
+      term with
+      size = (fun () -> (10, !columns));
+      resized = (fun () -> let was = !resized in resized := false; if was then columns := 10; was);
+    }
+  in
+  ignore (Editor.read (editor ()) term);
+  check "a resize draws the input for the new width" (Screen.lines screen = [ "# abcdefgh"; "ijkl" ]);
   (* An error gets marked in the phrase, drawn again where it is. *)
   let colors = !Theme.colors in
   Theme.colors := true;

@@ -378,8 +378,8 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
 Still to do:
 
 - For the editor: an `ocaml/eldoc` op in place of the lexer's guess at
-  the function being applied, with the argument at the cursor marked; a
-  redisplay that only writes what changed; settings and themes; C-x C-e;
+  the function being applied, with the argument at the cursor marked;
+  settings and themes; C-x C-e;
   output from other clients above the prompt.
 - The `ocaml` flags beyond `-I`, `-init` and `-noinit`, `neotop ports`,
   `--max-output`.
