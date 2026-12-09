@@ -41,6 +41,16 @@ greet "there"
 END
 ```
 
+Code that reads standard input gets the command's own:
+
+```shell
+$ echo Ada | neotop eval 'print_string ("Hello, " ^ read_line ())'
+Hello, Ada
+```
+
+With `neotop eval -` the code came from there, so what it reads is the end
+of input. `neotop load` hands its standard input over the same way.
+
 `--timeout SECONDS` interrupts an evaluation that takes longer, and
 `neotop interrupt` stops whatever's running, for when a command that
 started an evaluation got killed.

@@ -17,8 +17,10 @@ let status_name = function
    and [on_error_at] the offsets in the code of an error, before its
    message goes to [on_err].
    Ctrl-C interrupts the evaluation, and so does running past the timeout.
-   [tick] gets called every now and then. *)
-let run ?timeout ?(tick = ignore) ?(on_error_at = fun _ _ -> ()) ~on_out ~on_err ~on_value client op fields =
+   [tick] gets called every now and then, and [on_need_input] when the code
+   waits for standard input. *)
+let run ?timeout ?(tick = ignore) ?(on_error_at = fun _ _ -> ()) ?(on_need_input = ignore) ~on_out ~on_err
+    ~on_value client op fields =
   let values = ref [] and status = ref Ok in
   let on_response r =
     Option.iter on_out (Client.str "out" r);
@@ -30,6 +32,7 @@ let run ?timeout ?(tick = ignore) ?(on_error_at = fun _ _ -> ()) ~on_out ~on_err
     | _ -> ());
     Option.iter on_err (Client.str "err" r);
     Option.iter (fun s -> values := s :: !values; on_value s) (Client.str "value" r);
+    if Client.has_status "need-input" r then on_need_input ();
     if Client.has_status "eval-error" r then status := Failed;
     if Client.has_status "interrupted" r then status := Interrupted
   in
@@ -60,3 +63,37 @@ let run ?timeout ?(tick = ignore) ?(on_error_at = fun _ _ -> ()) ~on_out ~on_err
   in
   wait ();
   { values = List.rev !values; status = !status }
+
+(* Answers a wait for input with the next line of our own standard input,
+   or with the end of input when there's none left. It waits for that
+   line, and Ctrl-C waits with it: for the REPL without a terminal, whose
+   input is in the channel's buffer already or is being typed. *)
+let send_line client () =
+  let line = match In_channel.input_line stdin with Some line -> line ^ "\n" | None | (exception Sys_error _) -> "" in
+  ignore (Client.send client "stdin" [ ("stdin", Bencode.Str line) ])
+
+let send_eof client () = ignore (Client.send client "stdin" [ ("stdin", Bencode.Str "") ])
+
+(* The same for a command, which has a timeout to keep and nothing else
+   reading its standard input: an [on_need_input] that only takes note,
+   and a [tick] that hands over what there is to read once there's some. *)
+let forward_input client =
+  let wanted = ref false and buffer = Bytes.create 4096 in
+  let tick () =
+    if !wanted then
+      match Unix.select [ Unix.stdin ] [] [] 0. with
+      | [], _, _ -> ()
+      | _ -> (
+          wanted := false;
+          match Unix.read Unix.stdin buffer 0 (Bytes.length buffer) with
+          | 0 -> send_eof client ()
+          | n -> ignore (Client.send client "stdin" [ ("stdin", Bencode.Str (Bytes.sub_string buffer 0 n)) ])
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> wanted := true
+          | exception Unix.Unix_error _ -> send_eof client ())
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> ()
+      | exception Unix.Unix_error _ ->
+          (* A standard input that's closed. *)
+          wanted := false;
+          send_eof client ()
+  in
+  ((fun () -> wanted := true), tick)

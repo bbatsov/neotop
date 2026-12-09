@@ -93,9 +93,12 @@ let eval conn request ?name code =
          (fun stream s ->
            respond conn request
              [ ((match stream with Capture.Out -> "out" | Err -> "err"), B.Str s) ]));
+    Capture.on_input_wanted (Some (fun () -> respond conn request ~status:[ "need-input" ] []));
     let outcome =
       Fun.protect
-        ~finally:(fun () -> Capture.set_sink None)
+        ~finally:(fun () ->
+          Capture.on_input_wanted None;
+          Capture.set_sink None)
         (fun () ->
           let outcome =
             Evaluator.eval ?name

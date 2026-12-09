@@ -205,6 +205,61 @@ let () =
   Unix.kill pid Sys.sigint;
   check "Ctrl-C ends neotop eval with 1" (snd (Unix.waitpid [] pid) = Unix.WEXITED 1);
   check "and stops the code" ((eval ~client:next ~timeout:5. "4 + 4").values = [ "- : int = 8" ]);
+  (* The command, with [input] for its standard input. Gives back what it
+     wrote to standard output. *)
+  let neotop args input =
+    let in_r, in_w = Unix.pipe ~cloexec:true () and out_r, out_w = Unix.pipe ~cloexec:true () in
+    let pid =
+      Unix.create_process Sys.argv.(2)
+        (Array.of_list (Sys.argv.(2) :: (args @ [ "-p"; string_of_int port ])))
+        in_r out_w null
+    in
+    Unix.close in_r;
+    Unix.close out_w;
+    let oc = Unix.out_channel_of_descr in_w in
+    output_string oc input;
+    close_out oc;
+    let output = In_channel.input_all (Unix.in_channel_of_descr out_r) in
+    ignore (Unix.waitpid [] pid);
+    output
+  in
+  check_string "neotop eval hands its standard input to code that reads"
+    ~expected:"- : string = \"typed\"\n"
+    (neotop [ "eval"; "read_line ()" ] "typed\n");
+  check_string "and the end of it" ~expected:"- : string = \"eof\"\n"
+    (neotop [ "eval"; "try read_line () with End_of_file -> \"eof\"" ] "");
+  check_string "code from standard input has nothing to read"
+    ~expected:"- : string = \"eof\"\n"
+    (neotop [ "eval"; "-" ] "try read_line () with End_of_file -> \"eof\"");
+  check_string "a standard input that's closed is the end of input too"
+    ~expected:"- : string = \"eof\"\n"
+    (let out_r, out_w = Unix.pipe ~cloexec:true () in
+     let pid =
+       Unix.create_process "/bin/sh"
+         [| "/bin/sh"; "-c"; "exec \"$0\" eval -p \"$1\" \"$2\" <&-"; Sys.argv.(2); string_of_int port;
+            "try read_line () with End_of_file -> \"eof\"" |]
+         Unix.stdin out_w null
+     in
+     Unix.close out_w;
+     let output = In_channel.input_all (Unix.in_channel_of_descr out_r) in
+     ignore (Unix.waitpid [] pid);
+     output);
+  (* A standard input with nothing to read that stays open. *)
+  let idle_r, idle_w = Unix.pipe ~cloexec:true () in
+  let started = Unix.gettimeofday () in
+  let pid =
+    Unix.create_process Sys.argv.(2)
+      [| Sys.argv.(2); "eval"; "-p"; string_of_int port; "--timeout"; "0.5"; "read_line ()" |]
+      idle_r null null
+  in
+  let status = snd (Unix.waitpid [] pid) in
+  Unix.close idle_r;
+  Unix.close idle_w;
+  check "a timeout doesn't wait for input that isn't coming"
+    (status = Unix.WEXITED 124 && Unix.gettimeofday () -. started < 4.);
+  check_string "the REPL without a terminal hands over the line after the phrase"
+    ~expected:"- : string = \"typed\"\n- : int = 2\n"
+    (neotop [] "read_line ();;\ntyped\n1 + 1;;\n");
   Client.close next;
   Unix.kill (fst listening) Sys.sigterm;
   check "SIGTERM ends a server" (snd (Unix.waitpid [] (fst listening)) = Unix.WEXITED 0)
@@ -366,6 +421,29 @@ let () =
 let () =
   ignore (Client.ask client "stdin" [ ("stdin", Bencode.Str "hello\n") ]);
   check "stdin reaches the code" ((eval "read_line ()").values = [ "- : string = \"hello\"" ])
+
+(* An eval of [code], with [answer] sent as stdin every time the server
+   asks for input. Gives back the values and how many times it asked. *)
+let eval_asking code answer =
+  let id = Client.send client "eval" [ ("code", Bencode.Str code) ] in
+  let values = ref [] and asked = ref 0 in
+  Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
+      Option.iter (fun v -> values := v :: !values) (Client.str "value" r);
+      if Client.has_status "need-input" r then (
+        incr asked;
+        ignore (Client.send client "stdin" [ ("stdin", Bencode.Str answer) ])));
+  (List.rev !values, !asked)
+
+let () =
+  check "code that waits for input makes the server ask for it"
+    (eval_asking "read_line ()" "typed\n" = ([ "- : string = \"typed\"" ], 1));
+  check "and again for every wait"
+    (eval_asking "let a = read_line () in a ^ read_line ()" "ab\n" = ([ "- : string = \"abab\"" ], 2));
+  check "an empty stdin is the end of input"
+    (eval_asking "try read_line () with End_of_file -> \"eof\"" "" = ([ "- : string = \"eof\"" ], 1));
+  check "and the next evaluation can read again"
+    (eval_asking "read_line ()" "more\n" = ([ "- : string = \"more\"" ], 1));
+  check "code that doesn't read gets asked nothing" (snd (eval_asking "Unix.sleepf 0.3" "") = 0)
 
 let () =
   let file = Filename.temp_file "neotop" ".ml" in

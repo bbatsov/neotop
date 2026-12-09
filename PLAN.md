@@ -196,6 +196,8 @@ connect and get a working OCaml REPL.
   printed for it, short of the line break at its end, which every client
   adds itself. A failed phrase stops the rest, with the message as `err`,
   the exception's name (or `Error`) as `ex` and the status `eval-error`.
+- Code that waits for standard input with nothing there to read gets a
+  `need-input`, and an empty `stdin` is the end of input for it.
 - `completions` knows values, constructors, labels, types, modules, module
   types, keywords, directives and, after `#require "`, findlib packages.
   Candidates carry a `type` (the kind) and, for values, their OCaml type.
@@ -359,6 +361,18 @@ been run on. compiler-libs moves between releases (see below), so 5.2 and
   for it is still running, and the next connection may get the same file
   descriptor, and with it the answers. A transport remembers that it was
   closed and stops writing.
+- Nothing tells a process that one of its threads is waiting in a `read`
+  of a pipe. But an input function holds the lock of its channel while it
+  waits, and `input stdin buf 0 0` from another thread takes that lock and
+  reads nothing. So one thread keeps doing that, and when it's been stuck
+  for 50ms with nothing in the pipe, code is waiting for input. Gotcha:
+  the reader can take the lock again for its next read before the thread
+  that's stuck gets it, so "stuck" says nothing about a second wait. New
+  input from the client is what starts one. `Unix.read Unix.stdin` goes
+  past the channel and isn't seen.
+- Closing the end of the pipe the server writes to is the end of input.
+  The channel doesn't remember it: with a new pipe on file descriptor 0,
+  the next evaluation reads again.
 - Between 5.3 and 5.4 `constructor_description` and `label_description`
   moved from `Types` to `Data_types`, and 5.3 made `Parsetree.constant` a
   record (`pconst_desc`). Both are in the way of supporting older
@@ -419,6 +433,6 @@ inspector for values.
   `neotop -p PORT` in two terminals do it today.
 - Whether ocaml-nrepl and the nREPL mode in the utop fork carry on next to
   this. The server here supersedes both.
-- `need-input`: the server can't tell that code is blocked reading stdin,
-  so it never sends it. The REPL forwards what's typed during an
-  evaluation instead. Other clients may need more.
+- Whether the client should clone a session. It sends none, which neotop's
+  server is fine with, but other servers can't route a `stdin` or an
+  `interrupt` without one, so `neotop -p` only works on a neotop server.

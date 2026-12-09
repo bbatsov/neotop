@@ -153,6 +153,7 @@ let run client =
     ignore
       (Evaluation.run
          ?tick:(if editing then Some (forward_stdin client) else None)
+         ?on_need_input:(if editing then None else Some (Evaluation.send_line client))
          ~on_error_at:(fun start stop -> if not !printed then !mark start stop)
          ~on_out:(print stdout) ~on_err:(print stderr)
          ~on_value:(fun v -> print stdout ((if editing then Theme.highlight v else v) ^ "\n"))

@@ -16,6 +16,13 @@ val drain : unit -> unit
 (** Flushes the channels and hands the sink everything written so far. *)
 
 val feed_stdin : string -> unit
+(** Gives the toplevel's standard input more to read. An empty string is
+    the end of input, for what's running now. *)
+
+val on_input_wanted : (unit -> unit) option -> unit
+(** What to call when code waits for standard input with nothing there to
+    read, once for every wait. Setting it also opens standard input again
+    after an end of input. *)
 
 val real_stdin : Unix.file_descr
 (** What stdin was when the server started. *)

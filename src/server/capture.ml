@@ -49,15 +49,89 @@ let redirect stream target =
   pipes := (stream, r) :: !pipes;
   ignore (Thread.create pump (stream, r))
 
+(* Standard input is a pipe the server writes to. Closing the end it
+   writes to is the end of input, until [open_stdin] puts a new pipe in. *)
+let stdin_lock = Mutex.create ()
+
+let open_stdin () =
+  Mutex.protect stdin_lock (fun () ->
+      if !stdin_writer = None then (
+        let r, w = Unix.pipe ~cloexec:true () in
+        Unix.dup2 r Unix.stdin;
+        Unix.close r;
+        stdin_writer := Some w))
+
+(* Nothing says that code is waiting for input, but a read holds the
+   lock of [stdin] while it waits. So one thread keeps asking for that
+   lock, with a read of nothing, and another one looks at how it's doing:
+   a request that's still out after a while, with nothing in the pipe to
+   read, is somebody waiting. That misses what reads the file descriptor
+   without the channel. *)
+let watch_lock = Mutex.create ()
+let watched : (unit -> unit) option ref = ref None
+let watching = Condition.create ()
+let probing = ref false
+let probe = Condition.create ()
+
+let rec prober () =
+  Mutex.protect watch_lock (fun () ->
+      while not !probing do
+        Condition.wait probe watch_lock
+      done);
+  (try ignore (input stdin Bytes.empty 0 0) with Sys_error _ -> ());
+  Mutex.protect watch_lock (fun () -> probing := false);
+  prober ()
+
+(* Whether the wait going on has been reported. The reader can take the
+   lock again for its next read before the request that's out gets it, so
+   it's new input that makes a wait a new one. *)
+let told = ref false
+
+let rec watcher () =
+  Mutex.protect watch_lock (fun () ->
+      while !watched = None do
+        Condition.wait watching watch_lock
+      done);
+  Thread.delay 0.05;
+  Mutex.protect watch_lock (fun () ->
+      if not !probing then (
+        probing := true;
+        told := false;
+        Condition.signal probe)
+      else if not (!told || readable Unix.stdin) then (
+        Option.iter (fun f -> try f () with _ -> ()) !watched;
+        told := true));
+  watcher ()
+
+let feed_stdin s =
+  if s = "" then
+    Mutex.protect stdin_lock (fun () ->
+        Option.iter Unix.close !stdin_writer;
+        stdin_writer := None)
+  else (
+    open_stdin ();
+    (* On a copy of the descriptor: the write can wait for the reader,
+       which is no time to hold the lock, and without it an end of input
+       from another connection could close the descriptor under us. *)
+    match Mutex.protect stdin_lock (fun () -> Option.map (Unix.dup ~cloexec:true) !stdin_writer) with
+    | Some fd -> Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> write fd s)
+    | None -> ());
+  Mutex.protect watch_lock (fun () -> told := false)
+
+let on_input_wanted f =
+  if f <> None then open_stdin ();
+  Mutex.protect watch_lock (fun () ->
+      watched := f;
+      Condition.signal watching)
+
 let init () =
   flush stdout;
   flush stderr;
   redirect Out Unix.stdout;
   redirect Err Unix.stderr;
-  let r, w = Unix.pipe ~cloexec:true () in
-  Unix.dup2 r Unix.stdin;
-  Unix.close r;
-  stdin_writer := Some w
+  open_stdin ();
+  ignore (Thread.create prober ());
+  ignore (Thread.create watcher ())
 
 let set_sink s = Mutex.protect lock (fun () -> sink := s)
 
@@ -74,4 +148,3 @@ let drain () =
           done)
         !pipes)
 
-let feed_stdin s = Option.iter (fun fd -> write fd s) !stdin_writer

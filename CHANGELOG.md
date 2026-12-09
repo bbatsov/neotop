@@ -38,6 +38,9 @@
   (`tokyo-night`, `zenburn`, `solarized-dark`, `solarized-light`) and a
   look of your own for any kind of text.
 - vi keys, with `keys = vi` in the settings.
+- The server asks for input with `need-input` when code waits for it, and
+  an empty `stdin` is the end of input. `neotop eval`, `neotop load` and the
+  REPL without a terminal answer with their own standard input.
 - What other nREPL clients need: `describe` has its `ops` as a dict, a
   `value` comes without a line break at its end, an error has an `ex`,
   `lookup` counts columns from 1 and has the signature as `arglists-str`

@@ -102,12 +102,17 @@ let one_arg o what =
   | [] -> bad_usage ("missing " ^ what)
   | _ -> bad_usage ("too many arguments, expected " ^ what)
 
-let evaluate o op fields =
+let evaluate ?(input = true) o op fields =
   let client = connect o in
   let out = Buffer.create 256 and err = Buffer.create 256 in
   let print_out s = print_string s; flush stdout in
   let print_err s = flush stdout; prerr_string s; flush stderr in
-  let run = Evaluation.run ?timeout:o.timeout in
+  (* Code that reads gets our standard input, unless that's where the code
+     came from. *)
+  let on_need_input, tick =
+    if input then Evaluation.forward_input client else (Evaluation.send_eof client, ignore)
+  in
+  let run = Evaluation.run ?timeout:o.timeout ~on_need_input ~tick in
   let result =
     if o.json then
       run ~on_out:(Buffer.add_string out) ~on_err:(Buffer.add_string err) ~on_value:ignore client op fields
@@ -131,12 +136,12 @@ let evaluate o op fields =
       124
 
 let eval o =
-  let code =
+  let code, input =
     match one_arg o "the code to evaluate" with
-    | "-" -> In_channel.input_all stdin
-    | code -> code
+    | "-" -> (In_channel.input_all stdin, false)
+    | code -> (code, true)
   in
-  evaluate o "eval" [ ("code", Bencode.Str code) ]
+  evaluate ~input o "eval" [ ("code", Bencode.Str code) ]
 
 let load o =
   let file = one_arg o "the file to load" in
@@ -235,6 +240,11 @@ let commands =
   ]
 
 let main () =
+  (* Started with standard input closed, the first thing we open, the
+     socket, would be file descriptor 0, and get read as input. *)
+  (match Unix.fstat Unix.stdin with
+  | _ -> ()
+  | exception Unix.Unix_error _ -> ignore (Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0));
   let run () =
     match List.tl (Array.to_list Sys.argv) with
     | command :: rest when List.mem_assoc command commands -> (List.assoc command commands) (parse rest)
