@@ -62,6 +62,29 @@ let required key conn request k =
   | Some value -> k value
   | None -> finish conn request ~status:[ "error"; "no-" ^ key ] []
 
+(* A value goes without the line break the toplevel ends it with. Every
+   nREPL client puts one after a value itself. *)
+let chomp s = if String.ends_with ~suffix:"\n" s then String.sub s 0 (String.length s - 1) else s
+
+(* What nREPL calls ex: the name of the exception, or Error for what the
+   compiler turned down. Calva only tells a failed load-file by it. *)
+let ex_of message =
+  let prefix = "Exception: " in
+  let name =
+    if String.starts_with ~prefix message then
+      let from = String.length prefix in
+      let rec stop i =
+        if i < String.length message
+           && match message.[i] with 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' | '\'' | '.' -> true | _ -> false
+        then stop (i + 1)
+        else i
+      in
+      let name = String.sub message from (stop from - from) in
+      if String.ends_with ~suffix:"." name then String.sub name 0 (String.length name - 1) else name
+    else "Error"
+  in
+  if message = "Interrupted.\n" then [] else [ ("ex", B.Str name) ]
+
 let eval conn request ?name code =
   let run () =
     Capture.drain ();
@@ -76,7 +99,7 @@ let eval conn request ?name code =
         (fun () ->
           let outcome =
             Evaluator.eval ?name
-              ~on_value:(fun v -> respond conn request [ ("value", B.Str v) ])
+              ~on_value:(fun v -> respond conn request [ ("value", B.Str (chomp v)) ])
               ~on_error:(fun at e ->
                 let location =
                   match at with
@@ -91,7 +114,7 @@ let eval conn request ?name code =
                       ]
                   | None -> []
                 in
-                respond conn request (("err", B.Str e) :: location))
+                respond conn request ((("err", B.Str e) :: ex_of e) @ location))
               code
           in
           Capture.drain ();
@@ -189,16 +212,18 @@ let type_of conn request =
    to get. Not SIGINT: that one is the terminal's. *)
 let interrupt conn request =
   let wanted = B.dict_get_str "interrupt-id" request in
-  let sent =
+  let status =
     Mutex.protect queue_lock (fun () ->
         match !current with
-        | Some job when job.interruptible && (wanted = None || wanted = job.id) ->
-            target := Some job;
-            Unix.kill (Unix.getpid ()) Sys.sigusr1;
-            true
-        | _ -> false)
+        | Some job when job.interruptible ->
+            if wanted = None || wanted = job.id then (
+              target := Some job;
+              Unix.kill (Unix.getpid ()) Sys.sigusr1;
+              [])
+            else [ "interrupt-id-mismatch" ]
+        | _ -> [ "session-idle" ])
   in
-  finish conn request ~status:(if sent then [] else [ "session-idle" ]) []
+  finish conn request ~status []
 
 let clone conn request = finish conn request [ ("new-session", B.Str (new_session ())) ]
 
@@ -230,7 +255,8 @@ let describe conn request =
   let names = List.sort compare ("describe" :: List.map fst ops) in
   finish conn request
     [
-      ("ops", B.List (List.map (fun op -> B.Str op) names));
+      (* A dict and not a list, since that's where CIDER and Calva look ops up. *)
+      ("ops", B.Dict (List.map (fun op -> (op, B.Dict [])) names));
       ("versions", B.Dict [ ("neotop", B.Str Version.neotop); ("ocaml", B.Str Sys.ocaml_version) ]);
       ("aux", B.Dict [ ("cwd", B.Str (Sys.getcwd ())); ("sessions", B.Str "shared") ]);
     ]
@@ -246,7 +272,7 @@ let handle conn request =
   else
     match List.assoc_opt op (("describe", describe) :: ops) with
     | Some run -> run conn request
-    | None -> finish conn request ~status:[ "error"; "unknown-op" ] []
+    | None -> finish conn request ~status:[ "error"; "unknown-op" ] [ ("op", B.Str op) ]
 
 (* Connections *)
 

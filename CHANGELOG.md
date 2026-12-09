@@ -38,3 +38,7 @@
   (`tokyo-night`, `zenburn`, `solarized-dark`, `solarized-light`) and a
   look of your own for any kind of text.
 - vi keys, with `keys = vi` in the settings.
+- What other nREPL clients need: `describe` has its `ops` as a dict, a
+  `value` comes without a line break at its end, an error has an `ex`,
+  `lookup` counts columns from 1 and has the signature as `arglists-str`
+  too, and `interrupt` says `interrupt-id-mismatch`.

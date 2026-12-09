@@ -167,7 +167,8 @@ let location (loc : Location.t) =
     [
       ("file", Bencode.Str file);
       ("line", Bencode.Int pos.pos_lnum);
-      ("column", Bencode.Int (pos.pos_cnum - pos.pos_bol));
+      (* From 1, as nREPL's clients take it. *)
+      ("column", Bencode.Int (pos.pos_cnum - pos.pos_bol + 1));
     ]
 
 let lookup sym =
@@ -179,7 +180,13 @@ let lookup sym =
       let print pp x = Evaluator.print env pp x in
       let info kind signature doc loc =
         Some
-          ([ ("name", Bencode.Str sym); ("kind", Bencode.Str kind); ("sig", Bencode.Str signature) ]
+          ([
+             ("name", Bencode.Str sym);
+             ("kind", Bencode.Str kind);
+             ("sig", Bencode.Str signature);
+             (* Where clients made for nREPL's own lookup look for it. *)
+             ("arglists-str", Bencode.Str signature);
+           ]
           @ (match doc with Some d -> [ ("doc", Bencode.Str d) ] | None -> [])
           @ location loc)
       in

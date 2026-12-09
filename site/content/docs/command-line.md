@@ -86,7 +86,7 @@ Every command takes `--format json`:
 
 ```shell
 $ neotop eval --format json 'print_endline "hi"; 1 + 1'
-{"status":"ok","values":["- : int = 2\n"],"out":"hi\n","err":""}
+{"status":"ok","values":["- : int = 2"],"out":"hi\n","err":""}
 $ neotop type --format json List.map
 {"type":"('a -> 'b) -> 'a list -> 'b list"}
 ```

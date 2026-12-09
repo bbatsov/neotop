@@ -85,7 +85,7 @@ let () =
   let r = Client.ask client "describe" [] in
   check "describe lists the ops"
     (match Bencode.dict_get "ops" r with
-    | Some (Bencode.List ops) -> List.mem (Bencode.Str "eval") ops
+    | Some (Bencode.Dict ops) -> List.mem_assoc "eval" ops
     | _ -> false);
   check "describe has the OCaml version"
     (match Bencode.dict_get "versions" r with
@@ -95,10 +95,10 @@ let () =
 let () =
   let r = eval "let x = 1;; x + 1" in
   check "a value per phrase, the last ;; optional"
-    (r.values = [ "val x : int = 1\n"; "- : int = 2\n" ]);
+    (r.values = [ "val x : int = 1"; "- : int = 2" ]);
   check "evaluations succeed" (r.status = Ok);
   let r = eval "x * 2;;" in
-  check "bindings persist" (r.values = [ "- : int = 2\n" ])
+  check "bindings persist" (r.values = [ "- : int = 2" ])
 
 let () =
   let order = ref [] in
@@ -109,7 +109,7 @@ let () =
        [ ("code", Bencode.Str "print_string \"a\";; prerr_string \"b\"; print_string \"c\"; 7") ]);
   check "output comes before the value of its phrase"
     (List.filter (fun (what, _) -> what <> "err") (List.rev !order)
-    = [ ("out", "a"); ("value", "- : unit = ()\n"); ("out", "c"); ("value", "- : int = 7\n") ]);
+    = [ ("out", "a"); ("value", "- : unit = ()"); ("out", "c"); ("value", "- : int = 7") ]);
   check "stderr comes as err" (List.mem ("err", "b") !order)
 
 let () =
@@ -118,7 +118,7 @@ let () =
   check "the error is the compiler's" (contains ~sub:"Error: This constant has type string" r.err);
   check "the error shows the code" (contains ~sub:"1 + \"a\"" r.err);
   check "and comes with where it is in the code" (r.at = Some (17, 20));
-  check "phrases before the error ran" (r.values = [ "val ok : int = 1\n" ]);
+  check "phrases before the error ran" (r.values = [ "val ok : int = 1" ]);
   let r = eval "never" in
   check "phrases after the error didn't" (r.status = Failed);
   let r = eval "failwith \"boom\"" in
@@ -126,11 +126,22 @@ let () =
   check "and is nowhere in the code" (r.at = None);
   check_string "the exception prints as in the toplevel"
     ~expected:"Exception: Failure \"boom\".\n" r.err;
+  let ex code =
+    let id = Client.send client "eval" [ ("code", Bencode.Str code) ] in
+    let ex = ref None in
+    Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
+        if Client.str "ex" r <> None then ex := Client.str "ex" r);
+    !ex
+  in
+  check "an exception's name is the ex" (ex "failwith \"boom\"" = Some "Failure");
+  check "also without an argument" (ex "raise Not_found" = Some "Not_found");
+  check "what the compiler turns down is an Error" (ex "1 +" = Some "Error");
+  check "and there's none without an error" (ex "1" = None);
   let r = eval "1 +" in
   check "a syntax error fails the evaluation" (r.status = Failed && contains ~sub:"Syntax error" r.err);
   check "and has a place too" (r.at = Some (3, 3));
   let r = eval "40 + 2" in
-  check_string "no blank line after an earlier error" ~expected:"- : int = 42\n"
+  check_string "no blank line after an earlier error" ~expected:"- : int = 42"
     (String.concat "" r.values)
 
 let () =
@@ -142,12 +153,20 @@ let () =
   Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
       if Client.has_status "interrupted" r then interrupted := true);
   check "the evaluation ends interrupted" !interrupted;
-  check "the toplevel works after an interrupt" ((eval "1 + 1").values = [ "- : int = 2\n" ]);
+  check "the toplevel works after an interrupt" ((eval "1 + 1").values = [ "- : int = 2" ]);
   let r = Client.ask client "interrupt" [] in
   check "nothing to interrupt when idle" (Client.has_status "session-idle" r);
+  let id = Client.send client "eval" [ ("code", Bencode.Str "Unix.sleepf 0.5") ] in
+  Unix.sleepf 0.1;
+  let r = Client.ask client "interrupt" [ ("interrupt-id", Bencode.Str "another") ] in
+  check "an interrupt for another evaluation says so" (Client.has_status "interrupt-id-mismatch" r);
+  let interrupted = ref false in
+  Client.await ~deadline:(Unix.gettimeofday () +. 5.) client id (fun r ->
+      if Client.has_status "interrupted" r then interrupted := true);
+  check "and leaves the one that's running alone" (not !interrupted);
   let r = eval ~timeout:0.5 "while true do ignore (ref 0) done" in
   check "a timeout interrupts" (r.status = Timed_out);
-  check "the toplevel works after a timeout" ((eval "2 + 2").values = [ "- : int = 4\n" ])
+  check "the toplevel works after a timeout" ((eval "2 + 2").values = [ "- : int = 4" ])
 
 let busy seconds = Printf.sprintf "let t = Sys.time () in while Sys.time () -. t < %f do ignore (ref 0) done" seconds
 
@@ -165,7 +184,7 @@ let () =
    with Transport.Timeout -> ());
   check "an evaluation interrupted many times still ends" !finished;
   Unix.sleepf 0.2;
-  check "and the toplevel works after" ((eval "3 + 3").values = [ "- : int = 6\n" ])
+  check "and the toplevel works after" ((eval "3 + 3").values = [ "- : int = 6" ])
 
 let () =
   let port = snd listening in
@@ -175,7 +194,7 @@ let () =
   Client.close gone;
   let next = Client.connect port in
   check "a new connection doesn't get the answers to one that left"
-    ((eval ~client:next "1 + 1").values = [ "- : int = 2\n" ]);
+    ((eval ~client:next "1 + 1").values = [ "- : int = 2" ]);
   let null = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
   let pid =
     Unix.create_process Sys.argv.(2)
@@ -185,7 +204,7 @@ let () =
   Unix.sleepf 0.5;
   Unix.kill pid Sys.sigint;
   check "Ctrl-C ends neotop eval with 1" (snd (Unix.waitpid [] pid) = Unix.WEXITED 1);
-  check "and stops the code" ((eval ~client:next ~timeout:5. "4 + 4").values = [ "- : int = 8\n" ]);
+  check "and stops the code" ((eval ~client:next ~timeout:5. "4 + 4").values = [ "- : int = 8" ]);
   Client.close next;
   Unix.kill (fst listening) Sys.sigterm;
   check "SIGTERM ends a server" (snd (Unix.waitpid [] (fst listening)) = Unix.WEXITED 0)
@@ -269,11 +288,14 @@ let () =
   | Some i ->
       check_string "lookup has the signature" ~expected:"val map : ('a -> 'b) -> 'a list -> 'b list"
         (Option.value ~default:"" (Bencode.dict_get_str "sig" i));
+      check "and has it where nREPL's lookup has the arguments"
+        (Bencode.dict_get_str "arglists-str" i = Bencode.dict_get_str "sig" i);
       check "lookup has the doc comment"
         (contains ~sub:"applies function" (Option.value ~default:"" (Bencode.dict_get_str "doc" i)));
       check "lookup has the file"
         (String.ends_with ~suffix:"list.mli" (Option.value ~default:"" (Bencode.dict_get_str "file" i)));
-      check "lookup has the line" (match Bencode.dict_get "line" i with Some (Bencode.Int n) -> n > 0 | _ -> false)
+      check "lookup has the line" (match Bencode.dict_get "line" i with Some (Bencode.Int n) -> n > 0 | _ -> false);
+      check "and a column that counts from 1" (Bencode.dict_get "column" i = Some (Bencode.Int 1))
   | None -> check "lookup finds List.map" false);
   let r = eval "#doc List.map;;" in
   check "#doc prints the signature and the doc comment"
@@ -343,14 +365,14 @@ let () =
 
 let () =
   ignore (Client.ask client "stdin" [ ("stdin", Bencode.Str "hello\n") ]);
-  check "stdin reaches the code" ((eval "read_line ()").values = [ "- : string = \"hello\"\n" ])
+  check "stdin reaches the code" ((eval "read_line ()").values = [ "- : string = \"hello\"" ])
 
 let () =
   let file = Filename.temp_file "neotop" ".ml" in
   Out_channel.with_open_text file (fun oc -> output_string oc "let loaded = 41 + 1\n");
   let r = run "load-file" [ ("file-path", Bencode.Str file) ] in
   Sys.remove file;
-  check "load-file evaluates the file" (r.values = [ "val loaded : int = 42\n" ]);
+  check "load-file evaluates the file" (r.values = [ "val loaded : int = 42" ]);
   let r = run "load-file" [ ("file-path", Bencode.Str "/no/such/file.ml") ] in
   check "load-file fails for a missing file" (r.status = Failed);
   let r = run "load-file" [ ("file", Bencode.Str "let sent = 1 +"); ("file-path", Bencode.Str "sent.ml") ] in
@@ -359,7 +381,7 @@ let () =
 
 let () =
   let r = eval "#require \"str\";; Str.string_match (Str.regexp \"a+\") \"aaa\" 0" in
-  check "#require loads a findlib package" (r.values = [ "- : bool = true\n" ])
+  check "#require loads a findlib package" (r.values = [ "- : bool = true" ])
 
 let () =
   let session = Client.str "new-session" (Client.ask client "clone" []) in
@@ -372,7 +394,8 @@ let () =
   let r = Client.ask client "eval" [ ("code", Bencode.Str "1"); ("session", Bencode.Str "nope") ] in
   check "an unknown session is an error" (Client.has_status "unknown-session" r);
   let r = Client.ask client "frobnicate" [] in
-  check "an unknown op is an error" (Client.has_status "unknown-op" r && Client.has_status "done" r)
+  check "an unknown op is an error" (Client.has_status "unknown-op" r && Client.has_status "done" r);
+  check "and says which" (Client.str "op" r = Some "frobnicate")
 
 let () =
   check "a server left alone exits with 0" (Launch.stop server = 0);
@@ -382,7 +405,7 @@ let () =
   Out_channel.with_open_text init (fun ch -> output_string ch "print_newline ();;\nlet from_init = 1;;\n");
   let server = start [ "-init"; init ] in
   check "the init file gets loaded, and may print"
-    ((eval ~client:server.client "from_init").values = [ "- : int = 1\n" ]);
+    ((eval ~client:server.client "from_init").values = [ "- : int = 1" ]);
   ignore (Launch.stop server);
   let server = start [ "-noinit" ] in
   check "#quit ends the server"
@@ -403,30 +426,30 @@ let () =
   Sys.chdir home;
   let dune = eval ~client:server.client in
   check "#reload builds a dune project and loads it"
-    ((dune "#reload").status = Ok && (dune "Shop.price Shop.Tea").values = [ "- : int = 2\n" ]);
+    ((dune "#reload").status = Ok && (dune "Shop.price Shop.Tea").values = [ "- : int = 2" ]);
   write "shop.ml" "type drink = Tea | Mate\nlet price = function Tea -> 3 | Mate -> 4\n";
   check "and again after it changed, new types included"
     ((dune "#reload").status = Ok
-    && (dune "Shop.price Shop.Tea, Shop.price Shop.Mate").values = [ "- : int * int = (3, 4)\n" ]);
+    && (dune "Shop.price Shop.Tea, Shop.price Shop.Mate").values = [ "- : int * int = (3, 4)" ]);
   write "shop.ml" "let price = \n";
   check "a build that fails is an error, and what was loaded stays"
     (let r = dune "#reload" in
      r.status = Failed
      && contains ~sub:"shop.ml" r.err
      && contains ~sub:"dune couldn't build the project" r.err
-     && (dune "Shop.price Shop.Mate").values = [ "- : int = 4\n" ]);
+     && (dune "Shop.price Shop.Mate").values = [ "- : int = 4" ]);
   ignore (Launch.stop server);
   (* ocaml's flags, and -require. *)
   let server =
     start [ "-noinit"; "-open"; "Printf"; "-open"; "Str"; "-require"; "str"; "-rectypes"; "-w"; "+a-70"; "-warn-error"; "+27" ]
   in
   let flagged = eval ~client:server.client in
-  check "-open opens a module" ((flagged "sprintf \"%d\" 1").values = [ "- : string = \"1\"\n" ]);
+  check "-open opens a module" ((flagged "sprintf \"%d\" 1").values = [ "- : string = \"1\"" ]);
   check "-require loads a package, and says nothing about it"
     (let r = flagged "Str.string_match (Str.regexp \"a\") \"a\" 0" in
-     r.values = [ "- : bool = true\n" ] && r.out = "" && r.err = "");
+     r.values = [ "- : bool = true" ] && r.out = "" && r.err = "");
   check "-open can name a module of a package that -require loads"
-    ((flagged "string_match (regexp \"a\") \"a\" 0").values = [ "- : bool = true\n" ]);
+    ((flagged "string_match (regexp \"a\") \"a\" 0").values = [ "- : bool = true" ]);
   check "-rectypes allows recursive types" ((flagged "fun x -> x x").status = Ok);
   check "-w and -warn-error set the warnings"
     (let r = flagged "let f x = 1" in

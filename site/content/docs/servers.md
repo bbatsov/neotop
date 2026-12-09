@@ -52,13 +52,13 @@ another language gets a working OCaml REPL:
 
 | Op | |
 |---|---|
-| `describe` | The ops, and the versions of neotop and OCaml |
-| `eval` | Evaluates the phrases in `code`. Each phrase gets a `value` with what the toplevel printed for it, output comes as `out` and `err` as it's printed, and a phrase that fails stops the rest with the status `eval-error`. An error the compiler places in the code comes with an `ocaml/location`: the `start` and `end` offsets in `code`, and the `line` and `column` of its start |
+| `describe` | The ops, as a dict with a key for each, and the versions of neotop and OCaml |
+| `eval` | Evaluates the phrases in `code`. Each phrase gets a `value` with what the toplevel printed for it, without the line break at its end. Output comes as `out` and `err` as it's printed, and a phrase that fails stops the rest with the status `eval-error`. Its `err` comes with an `ex`: the name of the exception, or `Error` for code the compiler turned down. An error the compiler places in the code comes with an `ocaml/location`: the `start` and `end` offsets in `code`, and the `line` and `column` of its start |
 | `load-file` | The same, for the contents of a file in `file`, with `file-path` as the name errors use |
-| `interrupt` | Stops the evaluation that's running |
+| `interrupt` | Stops the evaluation that's running, or the one `interrupt-id` names. The status is `session-idle` when nothing runs, and `interrupt-id-mismatch` when something else does |
 | `stdin` | Gives the running code input |
 | `completions` | What `prefix` completes to: each candidate with its `type` (the kind) and, when it has one, its OCaml type as `sig`. With `ocaml/directive`, the prefix is part of the string that directive takes, and with `ocaml/labels-of`, a label of the function it names |
-| `lookup` | For `sym`: its `kind`, its signature as `sig`, its `doc`, and the `file`, `line` and `column` it's defined on |
+| `lookup` | For `sym`: its `kind`, its signature as `sig` (and as `arglists-str`, where clients made for other servers look), its `doc`, and the `file`, `line` and `column` it's defined on, both counting from 1 |
 | `clone`, `close`, `ls-sessions` | Sessions, which share one toplevel environment for now. `describe` says so |
 | `ocaml/eldoc` | What the function `sym` takes: `params`, each with its `type` and, when it has them, its `label` and `optional`, and the `return` type. With `given`, the labels of the arguments that are there already (an empty string for one without), and `label` for the one being typed, `active` is the index of the parameter the next argument goes into |
 | `ocaml/type-of` | The type of the expression in `code`, without evaluating it |
@@ -67,3 +67,30 @@ Ops of neotop's own go under an `ocaml/` prefix, the way cider-nrepl
 namespaces its own. More of them are planned, and
 [PLAN.md](https://github.com/bbatsov/neotop/blob/main/PLAN.md) has the
 list.
+
+## Other clients
+
+Any nREPL client can connect to a server, and the ones that don't assume
+Clojure give you a working OCaml REPL:
+
+- [neat](https://github.com/nrepl/neat) for Emacs: the REPL, evaluating
+  from a source buffer and interrupting.
+  Completion, docs and jumping to a definition take the word at point
+  without its module path, so they find `map` and not `List.map`. Its
+  REPL decides where the
+  input ends with a syntax table, Emacs Lisp's by default, which takes
+  everything after a `;` for a comment. Give it OCaml's:
+
+  ```elisp
+  (setq neat-repl-input-syntax-table neocaml-base-mode-syntax-table)
+  ```
+
+- [mezcaml](https://github.com/nrepl/mezcaml), in a terminal: `-e`,
+  `--load` and its REPL, with completion and Ctrl-C.
+  It sends the input when its brackets are closed, so a definition has to
+  go on one line.
+- [neocaml](https://github.com/bbatsov/neocaml) for Emacs has an
+  integration of its own, `neocaml-neotop`, which knows the `ocaml/` ops.
+
+CIDER, Calva and the other Clojure clients can connect, but they send
+Clojure code as they start, so they're no use here.

@@ -155,7 +155,7 @@ let run client =
          ?tick:(if editing then Some (forward_stdin client) else None)
          ~on_error_at:(fun start stop -> if not !printed then !mark start stop)
          ~on_out:(print stdout) ~on_err:(print stderr)
-         ~on_value:(fun v -> print stdout (if editing then Theme.highlight v else v))
+         ~on_value:(fun v -> print stdout ((if editing then Theme.highlight v else v) ^ "\n"))
          client "eval" [ ("code", Bencode.Str code) ])
   in
   let read =

@@ -111,7 +111,7 @@ let evaluate o op fields =
   let result =
     if o.json then
       run ~on_out:(Buffer.add_string out) ~on_err:(Buffer.add_string err) ~on_value:ignore client op fields
-    else run ~on_out:print_out ~on_err:print_err ~on_value:print_out client op fields
+    else run ~on_out:print_out ~on_err:print_err ~on_value:(fun v -> print_out (v ^ "\n")) client op fields
   in
   if o.json then
     print_endline
@@ -168,8 +168,10 @@ let doc o =
   let name = one_arg o "a name" in
   let r = Client.ask (connect o) "lookup" [ ("sym", Bencode.Str name) ] in
   match Bencode.dict_get "info" r with
-  | Some (Bencode.Dict info as dict) ->
-      if o.json then print_endline (Json.to_string (Json.of_bencode dict))
+  | Some (Bencode.Dict info) ->
+      (* Without the copy of sig that's there for other clients. *)
+      if o.json then
+        print_endline (Json.to_string (Json.of_bencode (Bencode.Dict (List.remove_assoc "arglists-str" info))))
       else (
         Option.iter print_endline (Bencode.dict_get_str "sig" info);
         Option.iter (fun d -> print_newline (); print_endline d) (Bencode.dict_get_str "doc" info);

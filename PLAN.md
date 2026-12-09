@@ -193,8 +193,9 @@ connect and get a working OCaml REPL.
 
 - `eval` takes any number of phrases and the last `;;` is optional, as in
   a file given to `#use`. Each phrase gets a `value` with what the toplevel
-  printed for it. A failed phrase stops the rest, with the message as `err`
-  and the status `eval-error`.
+  printed for it, short of the line break at its end, which every client
+  adds itself. A failed phrase stops the rest, with the message as `err`,
+  the exception's name (or `Error`) as `ex` and the status `eval-error`.
 - `completions` knows values, constructors, labels, types, modules, module
   types, keywords, directives and, after `#require "`, findlib packages.
   Candidates carry a `type` (the kind) and, for values, their OCaml type.
@@ -205,6 +206,11 @@ connect and get a working OCaml REPL.
   thing on the screen.
 - `lookup` answers with the kind, the type or signature, the doc comment
   (read from the `.cmti` or `.cmt`), and the file and line.
+
+Where the spec and the clients disagree, the clients win, as they do for
+[proof](https://github.com/nrepl/proof): `describe` has its `ops` as a
+dict, `lookup` counts columns from 1 and has the signature as
+`arglists-str` too, and an unknown op comes back with its `op`.
 
 OCaml-specific ops, under an `ocaml/` prefix, the way cider-nrepl
 namespaces its own:
@@ -400,7 +406,7 @@ Still to do:
 - The rest of the `ocaml/` ops.
 
 0.2: structured errors and outcomes on the wire, named sessions for the
-CLI, an Emacs client (neocaml has the REPL integration to build on),
+CLI, an Emacs client (`neocaml-neotop`, in neocaml),
 attaching to a server on another host.
 
 Later: MCP, a pty for the server, a process per session, an
