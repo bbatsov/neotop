@@ -65,6 +65,15 @@ dune test
 NEOTOP_SERVER=path/to/server neotop    # the REPL on another server binary
 ```
 
+[proof](https://github.com/nrepl/proof) checks the server against what
+nREPL's clients expect, with `neotop-server` on the `PATH`:
+
+```shell
+proof run test/proof/neotop.toml
+```
+
+Run it after changing what an op answers.
+
 The editor's tests cover what it draws, not the real terminal. For that,
 drive `neotop` through a pty: Ctrl-C at the prompt, Ctrl-C during an
 evaluation, `read_line ();;`, `#quit;;`.

@@ -213,6 +213,8 @@ Where the spec and the clients disagree, the clients win, as they do for
 [proof](https://github.com/nrepl/proof): `describe` has its `ops` as a
 dict, `lookup` counts columns from 1 and has the signature as
 `arglists-str` too, and an unknown op comes back with its `op`.
+`test/proof/neotop.toml` is the profile to run proof with. It fails one
+check, on purpose: evaluations in two sessions don't run at the same time.
 
 OCaml-specific ops, under an `ocaml/` prefix, the way cider-nrepl
 namespaces its own:

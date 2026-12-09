@@ -1,0 +1,50 @@
+# neotop, the OCaml toplevel behind nREPL. Expects neotop-server on PATH.
+name = "neotop"
+homepage = "https://github.com/bbatsov/neotop"
+
+[launch]
+command = ["neotop-server", "--no-port-file", "-noinit"]
+port-pattern = 'nREPL server started on port (\d+)'
+
+[snippets.value]
+code = "1 + 2;;"
+value = "- : int = 3"
+
+[snippets.stdout]
+code = 'print_string "proof";;'
+out = "proof"
+
+[snippets.stderr]
+code = 'prerr_string "proof";;'
+err = "proof"
+
+[snippets.throw]
+code = 'failwith "proof";;'
+
+[snippets.define]
+code = "let proof_answer = 42;;"
+use = "proof_answer;;"
+value = "- : int = 42"
+
+[snippets.multiple]
+code = "1;; 2;;"
+values = ["- : int = 1", "- : int = 2"]
+
+[snippets.read-line]
+code = 'try read_line () with End_of_file -> "eof";;'
+value = '- : string = "proof"'
+eof = '- : string = "eof"'
+
+[snippets.sleep]
+code = 'print_string "proof"; flush stdout; Unix.sleep 60;;'
+out = "proof"
+
+[snippets.completion]
+code = "List.ma"
+value = "List.map"
+
+[snippets.lookup]
+code = "List.map"
+
+[expected-failures]
+"robust.sessions-at-once" = "there's one toplevel, so one evaluation runs at a time"

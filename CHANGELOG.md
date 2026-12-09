@@ -45,3 +45,5 @@
   `value` comes without a line break at its end, an error has an `ex`,
   `lookup` counts columns from 1 and has the signature as `arglists-str`
   too, and `interrupt` says `interrupt-id-mismatch`.
+- A profile for [proof](https://github.com/nrepl/proof), nREPL's
+  compatibility suite, in `test/proof`.

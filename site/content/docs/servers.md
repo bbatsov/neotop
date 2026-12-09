@@ -94,3 +94,15 @@ Clojure give you a working OCaml REPL:
 
 CIDER, Calva and the other Clojure clients can connect, but they send
 Clojure code as they start, so they're no use here.
+
+[proof](https://github.com/nrepl/proof), nREPL's compatibility suite,
+checks a server against what those clients expect of one. neotop's
+profile for it is in the repository:
+
+```shell
+$ proof run test/proof/neotop.toml
+```
+
+The check it fails is the one that wants two sessions to evaluate at the
+same time. There's one toplevel, so one evaluation runs at a time and the
+others wait for it.
