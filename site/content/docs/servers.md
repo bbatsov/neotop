@@ -75,20 +75,20 @@ Clojure give you a working OCaml REPL:
 
 - [neat](https://github.com/nrepl/neat) for Emacs: the REPL, evaluating
   from a source buffer, the prompt for standard input and interrupting.
-  Completion, docs and jumping to a definition take the word at point
-  without its module path, so they find `map` and not `List.map`. Its
-  REPL decides where the
-  input ends with a syntax table, Emacs Lisp's by default, which takes
-  everything after a `;` for a comment. Give it OCaml's:
+  It needs two settings for OCaml. Its REPL decides where the input ends
+  with a syntax table, Emacs Lisp's by default, which takes everything
+  after a `;` for a comment. And completion, docs and jumping to a
+  definition take the symbol at point, which is `map` and not `List.map`
+  unless you tell it otherwise:
 
   ```elisp
   (setq neat-repl-input-syntax-table neocaml-base-mode-syntax-table)
+  (setq neat-symbol-bounds-function #'neat-qualified-symbol-bounds)
   ```
 
 - [mezcaml](https://github.com/nrepl/mezcaml), in a terminal: `-e`,
   `--load` and its REPL, with completion, the `stdin>` prompt and Ctrl-C.
-  It sends the input when its brackets are closed, so a definition has to
-  go on one line.
+  Its REPL reads up to the closing `;;`, as `ocaml` does.
 - [neocaml](https://github.com/bbatsov/neocaml) for Emacs has an
   integration of its own, `neocaml-neotop`, which knows the `ocaml/` ops.
 
@@ -96,11 +96,12 @@ CIDER, Calva and the other Clojure clients can connect, but they send
 Clojure code as they start, so they're no use here.
 
 [proof](https://github.com/nrepl/proof), nREPL's compatibility suite,
-checks a server against what those clients expect of one. neotop's
-profile for it is in the repository:
+checks a server against what those clients expect of one. It comes with a
+profile for neotop, which is in the
+[compatibility matrix](https://nrepl.github.io/proof/) too:
 
 ```shell
-$ proof run test/proof/neotop.toml
+$ proof run neotop
 ```
 
 The check it fails is the one that wants two sessions to evaluate at the
